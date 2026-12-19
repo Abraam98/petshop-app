@@ -1,0 +1,88 @@
+name: Build APKs
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [merchant, customer]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Firebase config
+        run: |
+          if grep -q "PASTE_" firebase-config.js; then
+            echo "::error::firebase-config.js لسه فيه PASTE_ - الصق بيانات Firebase الأول"; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Assemble web files
+        run: |
+          cp -r shared/. ${{ matrix.app }}/www/
+          cp firebase-config.js ${{ matrix.app }}/www/firebase-config.js
+      - run: npm install
+        working-directory: ${{ matrix.app }}
+      - run: npx cap add android
+        working-directory: ${{ matrix.app }}
+      - name: App icons
+        continue-on-error: true
+        working-directory: ${{ matrix.app }}
+        run: npx --yes @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff'
+      - run: npx cap sync android
+        working-directory: ${{ matrix.app }}
+      - name: Permissions
+        working-directory: ${{ matrix.app }}
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          for P in POST_NOTIFICATIONS RECEIVE_BOOT_COMPLETED INTERNET; do
+            grep -q "$P" $M || sed -i "s#<application#<uses-permission android:name=\"android.permission.$P\" />\n    <application#" $M
+          done
+      - name: Barcode scanner setup (merchant only)
+        if: matrix.app == 'merchant'
+        working-directory: merchant
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i "s#<application#<uses-permission android:name=\"android.permission.CAMERA\" />\n    <application#" $M
+          sed -i "s#</application>#    <meta-data android:name=\"com.google.mlkit.vision.DEPENDENCIES\" android:value=\"barcode_ui\"/>\n    </application>#" $M
+          sed -i '0,/^android {/s//android {\n    buildFeatures {\n        dataBinding true\n    }/' android/app/build.gradle
+          grep -n "dataBinding" android/app/build.gradle
+      - name: Build debug APK
+        working-directory: ${{ matrix.app }}/android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-apk
+          path: ${{ matrix.app }}/android/app/build/outputs/apk/debug/app-debug.apk
+
+  # نسخة الكمبيوتر: نفس تطبيق التاجر كموقع على GitHub Pages (اختياري)
+  website:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Firebase config
+        run: |
+          if grep -q "PASTE_" firebase-config.js; then echo "::error::firebase-config.js لسه فيه PASTE_"; exit 1; fi
+      - name: Assemble site
+        run: |
+          mkdir site
+          cp -r merchant/www/. site/
+          cp -r shared/. site/
+          cp firebase-config.js site/firebase-config.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deployment
+        uses: actions/deploy-pages@v4
