@@ -1,1 +1,7 @@
-{ "appId": "com.makhzani.customer", "appName": "متجر الحيوانات", "webDir": "www", "server": { "androidScheme": "https" } }
+{
+  "appId": "com.makhzani.customer",
+  "appName": "متجر الحيوانات",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
