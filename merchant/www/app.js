@@ -173,14 +173,23 @@ async function ntfy(title, message) {
   ntfyErr = '';
   if (!CFG.ntfyTopic) { ntfyErr = 'no topic'; return false; }
   const url = 'https://ntfy.sh/' + encodeURIComponent(CFG.ntfyTopic) + '?priority=5&tags=bell&title=' + encodeURIComponent(title);
+  /* 1) طلب أصلي من الأندرويد (بعيد عن المتصفح الداخلي) */
+  try {
+    const H = plug('CapacitorHttp');
+    if (H && H.request) {
+      const r = await H.request({ url, method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, data: message });
+      if (r && r.status >= 200 && r.status < 300) return true;
+      ntfyErr = 'native HTTP ' + (r && r.status);
+    } else ntfyErr = 'no-native';
+  } catch (e) { ntfyErr = 'native: ' + String((e && e.message) || e); }
+  /* 2) fetch عادي */
   try {
     const r = await fetch(url, { method: 'POST', body: message });
-    if (!r.ok) { ntfyErr = 'HTTP ' + r.status; return false; }
-    return true;
-  } catch (e) {
-    ntfyErr = String((e && e.message) || e);
-    try { await fetch(url, { method: 'POST', mode: 'no-cors', body: message }); ntfyErr += ' (احتياطي)'; return true; } catch (e2) { ntfyErr += ' | ' + String((e2 && e2.message) || e2); return false; }
-  }
+    if (r.ok) return true;
+    ntfyErr += ' | HTTP ' + r.status;
+  } catch (e) { ntfyErr += ' | fetch: ' + String((e && e.message) || e); }
+  /* 3) احتياطي no-cors */
+  try { await fetch(url, { method: 'POST', mode: 'no-cors', body: message }); ntfyErr += ' (احتياطي)'; return true; } catch (e2) { ntfyErr += ' | ' + String((e2 && e2.message) || e2); return false; }
 }
 const LN = () => plug('LocalNotifications');
 async function ensurePerm() {
