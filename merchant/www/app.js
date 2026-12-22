@@ -168,9 +168,18 @@ async function countFlow() {
 }
 
 /* ---------- إشعار ntfy + إشعارات محلية ---------- */
+let ntfyErr = '';
 async function ntfy(title, message) {
-  if (!CFG.ntfyTopic) return false;
-  try { await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ topic: CFG.ntfyTopic, title, message, priority: 5, tags: ['bell'] }) }); return true; } catch (e) { return false; }
+  if (!CFG.ntfyTopic) { ntfyErr = 'no topic'; return false; }
+  const body = JSON.stringify({ topic: CFG.ntfyTopic, title, message, priority: 5, tags: ['bell'] });
+  try {
+    const r = await fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+    if (r.ok === false) { ntfyErr = 'HTTP ' + r.status; return false; }
+    return true;
+  } catch (e) {
+    ntfyErr = String((e && e.message) || e);
+    try { await fetch('https://ntfy.sh/', { method: 'POST', mode: 'no-cors', body }); return true; } catch (e2) { ntfyErr += ' | ' + String((e2 && e2.message) || e2); return false; }
+  }
 }
 const LN = () => plug('LocalNotifications');
 async function ensurePerm() {
@@ -713,7 +722,7 @@ const actions = {
   toggleStaff: d => { const s = D.staff.find(x => x.id === d.id); api.update('staff', s.id, { active: s.active === false }); },
 
   copyTopic: () => { try { navigator.clipboard.writeText(CFG.ntfyTopic); toast('تم النسخ'); } catch (e) { toast('اضغط على الخانة وانسخ يدويًا'); } },
-  testNtfy: async () => toast((await ntfy('🔔 تجربة', 'لو سمعت الصوت يبقى الإشعار شغال تمام')) ? 'اتبعت — راجع تطبيق ntfy' : 'تعذر الإرسال'),
+  testNtfy: async () => toast((await ntfy('🔔 تجربة', 'لو سمعت الصوت يبقى الإشعار شغال تمام')) ? 'اتبعت — راجع تطبيق ntfy' : 'تعذر الإرسال: ' + ntfyErr),
   notifPerm: async () => { await ensurePerm(); await syncNotifications(); toast('تم طلب إذن الإشعارات'); },
   chPass: () => openSheet('تغيير الرقم السري', `<form data-form="chPass"><label>الرقم السري الجديد<input name="pass" type="password" minlength="6" required></label><button class="btn primary" type="submit">حفظ</button></form>`),
   logout: () => confirmSheet('تسجيل خروج', 'تسجيل الخروج من الحساب؟', [{ label: 'خروج', cls: 'danger', fn: () => { stopApp(); ME = null; api.signOut(); } }]),
