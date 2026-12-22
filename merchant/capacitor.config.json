@@ -1,1 +1,7 @@
-{ "appId": "com.makhzani.merchant", "appName": "مخزني التاجر", "webDir": "www", "server": { "androidScheme": "https" } }
+{
+  "appId": "com.makhzani.merchant",
+  "appName": "مخزني التاجر",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}
