@@ -145,10 +145,17 @@ async function placeOrder() {
     go('orders'); toast(t('placed'));
   } catch (e) { toast(t('err_network')); if (btn) btn.disabled = false; }
 }
-function notifyShop(o) {
+async function notifyShop(o) {
   const topic = D.cfg && D.cfg.ntfyTopic; if (!topic) return;
-  const body = { topic, title: '🛎️ طلب جديد #' + o.no, message: `${o.name} — ${o.gov_ar} ${o.area_ar}\n${o.items.map(i => `${i.qty}× ${i.name_ar}`).join('، ')}\nالإجمالي ${o.total} ج.م`, priority: 5, tags: ['shopping_cart'] };
-  try { fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).catch(() => {}); } catch (e) { /* ignore */ }
+  const title = '🛎️ طلب جديد #' + o.no;
+  const message = `${o.name} — ${o.gov_ar} ${o.area_ar}\n${o.items.map(i => `${i.qty}× ${i.name_ar}`).join('، ')}\nالإجمالي ${o.total} ج.م`;
+  const url = 'https://ntfy.sh/' + encodeURIComponent(topic) + '?priority=5&tags=shopping_cart&title=' + encodeURIComponent(title);
+  try {
+    const H = plug('CapacitorHttp');
+    if (H && H.request) { const r = await H.request({ url, method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, data: message }); if (r && r.status >= 200 && r.status < 300) return; }
+  } catch (e) { /* next */ }
+  try { const r = await fetch(url, { method: 'POST', body: message }); if (r.ok) return; } catch (e) { /* next */ }
+  try { await fetch(url, { method: 'POST', mode: 'no-cors', body: message }); } catch (e) { /* ignore */ }
 }
 
 /* ---------- الدخول ---------- */
