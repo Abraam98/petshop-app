@@ -15,7 +15,7 @@ const T = {
     profile: 'بياناتي', saveBtn: 'حفظ', saved: 'تم الحفظ', language: 'اللغة', loading: 'جاري التحميل…', cfgErr: 'التطبيق لسه متضبطش. كلّم المتجر.',
     pay: 'طريقة الدفع', pay_cod: 'كاش عند الاستلام', pay_vodafone: 'فودافون كاش', pay_instapay: 'إنستا باي', pay_other: 'محفظة أخرى', payTo: 'حوّل على', amountToSend: 'المبلغ المطلوب', copy: 'نسخ', copied: 'تم النسخ ✔', openInsta: 'فتح رابط إنستا باي',
     payRefLbl: 'رقم العملية أو آخر ٤ أرقام من محفظتك', payProofLbl: 'صورة التحويل (اختياري)', needPay: 'اكتب رقم العملية أو ارفع صورة التحويل', ps_pending: 'في انتظار تأكيد التحويل', ps_confirmed: 'تم تأكيد الدفع ✔', ps_failed: 'التحويل لم يصل — كلّم المتجر', ps_cod: 'كاش عند الاستلام',
-    rate: 'قيّم', rated: 'عدّل تقييمك', rateTitle: 'قيّم المنتج', yourComment: 'تعليقك (اختياري)', send: 'إرسال', thanks: 'شكرًا على تقييمك ⭐', noReviews: 'لا توجد تقييمات بعد', pickStars: 'اختر عدد النجوم', reviewsTitle: 'تقييمات العملاء', sizeWord: 'الحجم'
+    rate: 'قيّم', rated: 'عدّل تقييمك', rateTitle: 'قيّم المنتج', yourComment: 'تعليقك (اختياري)', send: 'إرسال', thanks: 'شكرًا على تقييمك ⭐', edited: '✏️ المتجر عدّل الطلب', n_prepared: n => `أوردرك #${n} اتجهز وجاي في الطريق 🚚`, n_delivered: n => `أوردرك #${n} اتسلّم ✅ ممكن تقيّم المنتجات`, n_rejected: n => `للأسف أوردرك #${n} اترفض`, n_edited: n => `المتجر عدّل أوردرك #${n} — راجع التفاصيل`, noReviews: 'لا توجد تقييمات بعد', pickStars: 'اختر عدد النجوم', reviewsTitle: 'تقييمات العملاء', sizeWord: 'الحجم'
   },
   en: {
     app: 'Pet Shop', chooseLang: 'Choose language', login: 'Log in', register: 'Sign up', name: 'Name', phone: 'Mobile number', password: 'Password', passHint: 'At least 6 characters',
@@ -30,7 +30,7 @@ const T = {
     profile: 'My details', saveBtn: 'Save', saved: 'Saved', language: 'Language', loading: 'Loading…', cfgErr: 'The app is not configured yet. Contact the shop.',
     pay: 'Payment method', pay_cod: 'Cash on delivery', pay_vodafone: 'Vodafone Cash', pay_instapay: 'InstaPay', pay_other: 'Other wallet', payTo: 'Transfer to', amountToSend: 'Amount to send', copy: 'Copy', copied: 'Copied ✔', openInsta: 'Open InstaPay link',
     payRefLbl: 'Transaction number or last 4 digits of your wallet', payProofLbl: 'Transfer screenshot (optional)', needPay: 'Enter the transaction number or upload the transfer screenshot', ps_pending: 'Waiting for transfer confirmation', ps_confirmed: 'Payment confirmed ✔', ps_failed: 'Transfer not received — contact the shop', ps_cod: 'Cash on delivery',
-    rate: 'Rate', rated: 'Edit your rating', rateTitle: 'Rate this product', yourComment: 'Your comment (optional)', send: 'Send', thanks: 'Thanks for your rating ⭐', noReviews: 'No reviews yet', pickStars: 'Pick a star rating', reviewsTitle: 'Customer reviews', sizeWord: 'Size'
+    rate: 'Rate', rated: 'Edit your rating', rateTitle: 'Rate this product', yourComment: 'Your comment (optional)', send: 'Send', thanks: 'Thanks for your rating ⭐', edited: '✏️ Updated by the shop', n_prepared: n => `Order #${n} is prepared and on its way 🚚`, n_delivered: n => `Order #${n} was delivered ✅ You can rate the products`, n_rejected: n => `Sorry, order #${n} was rejected`, n_edited: n => `The shop updated order #${n} — check the details`, noReviews: 'No reviews yet', pickStars: 'Pick a star rating', reviewsTitle: 'Customer reviews', sizeWord: 'Size'
   }
 };
 const CATS = ['dry', 'wet', 'insect', 'worm', 'acc'];
@@ -161,10 +161,10 @@ async function notifyShop(o) {
 /* ---------- الدخول ---------- */
 function showAuth(msg) {
   show('auth'); if (!lang) return langPicker();
-  if (!api) { $('#auth').innerHTML = `<div class="auth"><div class="logo">🐾</div><h1>${t('app')}</h1><div class="alert red">${t('cfgErr')}</div></div>`; return; }
+  if (!api) { $('#auth').innerHTML = `<div class="auth"><img class="logoimg" src="logo.png" alt=""><h1>${t('app')}</h1><div class="alert red">${t('cfgErr')}</div></div>`; return; }
   const reg = state.authMode === 'register';
   $('#auth').innerHTML = `<div class="auth"><div style="text-align:end"><button class="chip" data-act="toggleLang">${lang === 'en' ? 'عربي' : 'EN'}</button></div>
-    <div class="logo">🐾</div><h1>${t('app')}</h1>
+    <img class="logoimg" src="logo.png" alt=""><h1>${t('app')}</h1>
     ${msg ? `<div class="alert red">${esc(msg)}</div>` : ''}
     <form class="card" data-form="${reg ? 'register' : 'login'}" autocomplete="on"><h2>${reg ? t('register') : t('login')}</h2>
       <label>${t('name')}<input name="name" required autocomplete="username"></label>
@@ -175,7 +175,7 @@ function showAuth(msg) {
     <button class="btn block" data-act="authMode">${reg ? t('haveAcc') : t('noAcc')}</button></div>`;
 }
 function langPicker() {
-  $('#auth').innerHTML = `<div class="auth"><div class="logo">🐾</div><h1>Pet Shop · متجر الحيوانات</h1><p class="muted" style="text-align:center">اختر اللغة · Choose language</p>
+  $('#auth').innerHTML = `<div class="auth"><img class="logoimg" src="logo.png" alt=""><h1>Pet Shop · متجر الحيوانات</h1><p class="muted" style="text-align:center">اختر اللغة · Choose language</p>
     <button class="btn primary" style="margin-bottom:10px;padding:18px" data-act="pickLang" data-l="ar">العربية</button><button class="btn primary" style="padding:18px" data-act="pickLang" data-l="en">English</button></div>`;
 }
 async function boot(uid) {
@@ -191,10 +191,33 @@ function startApp() {
   show('appRoot'); stopApp(); applyLang();
   const sub = (col, key) => unsubs.push(api.listen(col, l => { D[key] = l; if (key === 'products') normalizeCart(); refresh(); }));
   sub('products', 'products'); sub('offers', 'offers'); sub('zones', 'zones'); sub('reviews', 'reviews');
-  unsubs.push(api.listen('orders', l => { D.orders = l; refresh(); }, { where: ['uid', ME.uid] }));
+  unsubs.push(api.listen('orders', l => { D.orders = l; checkOrderChanges(l); refresh(); }, { where: ['uid', ME.uid] }));
+  ensureNotifPerm();
   unsubs.push(api.listenDoc('meta', 'config', c => { D.cfg = c; }));
   window.onApiError = () => toast(t('err_network'));
   go('products');
+}
+/* ---------- إشعارات تغيّر حالة الطلب (محلية) ---------- */
+async function ensureNotifPerm() {
+  try { const ln = plug('LocalNotifications'); if (ln) { const p = await ln.checkPermissions(); if (p.display !== 'granted') await ln.requestPermissions(); } } catch (e) { /* ignore */ }
+}
+async function notifyLocal(title, body) {
+  toast(body);
+  try { const ln = plug('LocalNotifications'); if (ln) await ln.schedule({ notifications: [{ id: Math.floor(Math.random() * 2e9), title, body, schedule: { at: new Date(Date.now() + 400) } }] }); } catch (e) { /* ignore */ }
+}
+function checkOrderChanges(list) {
+  if (!ME) return;
+  const key = 'seen_' + ME.uid; let seen = null;
+  try { seen = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { /* ignore */ }
+  const next = {}, msgs = [];
+  list.forEach(o => {
+    const sig = o.status + '|' + (o.editedAt || 0); next[o.id] = sig;
+    const prev = seen && seen[o.id]; if (prev === undefined || prev === null || prev === sig) return;
+    const [ps, pe] = prev.split('|');
+    if (o.status !== ps && T.ar['n_' + o.status]) msgs.push(t('n_' + o.status, o.no)); else if (+pe !== (o.editedAt || 0)) msgs.push(t('n_edited', o.no));
+  });
+  try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) { /* ignore */ }
+  msgs.forEach(m => notifyLocal(t('app'), m));
 }
 function stopApp() { unsubs.forEach(u => { try { u(); } catch (e) { /* ignore */ } }); unsubs = []; D.products = []; D.offers = []; D.zones = []; D.orders = []; D.reviews = []; }
 
@@ -271,7 +294,7 @@ const screens = {
     dyn: () => {
       const list = [...D.orders].sort((a, b) => b.createdAt - a.createdAt), tag = { new: 'amber', prepared: '', delivered: 'green', rejected: 'red' };
       return list.map(o => `<div class="card"><div class="line"><h3>${t('order')} #${esc(o.no)}</h3><span class="tag ${tag[o.status]}">${t('st_' + o.status)}</span></div>
-        <div class="muted">🕒 ${fmtDT(o.createdAt)}</div>
+        <div class="muted">🕒 ${fmtDT(o.createdAt)}${o.editedAt ? ' · ' + t('edited') : ''}</div>
         ${o.items.map(i => `<div class="line muted" style="color:var(--ink)"><span>${qf(i.qty)} × ${esc(nm(i))}</span><span>${money(i.qty * i.price)}</span></div>`).join('')}
         <div class="line muted"><span>${t('delivery')}</span><span>${money(o.delivery)}</span></div>
         ${o.discount ? `<div class="line muted"><span>${t('discount')}</span><span>− ${money(o.discount)}</span></div>` : ''}

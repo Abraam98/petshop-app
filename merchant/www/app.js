@@ -224,7 +224,7 @@ async function showLogin(msg) {
   show('auth');
   if (!api) { $('#auth').innerHTML = `<div class="auth"><div class="logo">⚙️</div><h1>مخزني - التاجر</h1><div class="alert red">${esc(window.API_ERROR)}<br>اتبع «دليل-الإعداد.md» لإدخال بيانات Firebase.</div></div>`; return; }
   let hasOwner = true; try { hasOwner = !!(await api.get('meta', 'owner')); } catch (e) { /* ignore */ }
-  $('#auth').innerHTML = `<div class="auth"><div class="logo">🏬</div><h1>مخزني - التاجر</h1><p class="muted" style="text-align:center">تسجيل دخول المالك والمساعدين</p>
+  $('#auth').innerHTML = `<div class="auth"><img class="logoimg" src="logo.png" alt=""><h1>مخزني - التاجر</h1><p class="muted" style="text-align:center">تسجيل دخول المالك والمساعدين</p>
     ${msg ? `<div class="alert red">${esc(msg)}</div>` : ''}
     <form class="card" data-form="login"><label>الاسم<input name="name" required autocomplete="username"></label>
       <label>الرقم السري<input name="pass" type="password" required autocomplete="current-password"></label>
@@ -266,14 +266,21 @@ function stopApp() { unsubs.forEach(u => { try { u(); } catch (e) { /* ignore */
 
 /* ---------- مكونات العرض ---------- */
 const empty = t => `<div class="empty">${t}</div>`;
-const contactBtns = o => `<a class="btn sm" href="tel:${esc(latin(o.phone))}">📞 اتصال</a><a class="btn sm" href="${waLink(o.phone, `أهلاً ${o.name} 🌷`)}" target="_blank" rel="noopener">💬 واتساب</a>`;
+const contactBtns = (o, msg) => `<a class="btn sm" href="tel:${esc(latin(o.phone))}">📞 اتصال</a><a class="btn sm" href="${waLink(o.phone, msg || `أهلاً ${o.name} 🌷`)}" target="_blank" rel="noopener">💬 ${msg ? 'بلّغ العميل' : 'واتساب'}</a>`;
+const waStatusMsg = o => {
+  const items = o.items.map(lineText).join('، ');
+  if (o.status === 'prepared') return `أهلاً ${o.name} 🌷\nأوردرك #${o.no} اتجهز وجاي في الطريق ليك 🚚\n${items}\nالإجمالي: ${money(o.total)}`;
+  if (o.status === 'delivered') return `شكرًا ${o.name} 🌷\nأوردرك #${o.no} اتسلّم. نتمنى يعجبك، ويسعدنا نسمع رأيك ❤️`;
+  if (o.status === 'rejected') return `أهلاً ${o.name} 🌷\nللأسف مقدرناش ننفذ أوردرك #${o.no}${o.rejectReason ? ' (' + o.rejectReason + ')' : ''}. تحب نساعدك في بديل؟`;
+  return `أهلاً ${o.name} 🌷\nاستلمنا أوردرك #${o.no}:\n${items}\nالإجمالي: ${money(o.total)}${o.editedAt ? '\n(تم تعديل الأوردر)' : ''}`;
+};
 
 function orderCard(o, mode) {
   const err = o.status === 'new' ? planDeduction(o.items).error : '';
   const stTag = { new: 'amber', prepared: '', delivered: 'green', rejected: 'red' }[o.status];
   return `<div class="card">
     <div class="line"><h3>#${esc(o.no)} · ${esc(o.name)}</h3><span class="tag ${stTag}">${STATUS[o.status]}</span></div>
-    <div class="muted">🕒 ${fmtDT(o.createdAt)} ${o.source === 'manual' ? '· يدوي' : ''}</div>
+    <div class="muted">🕒 ${fmtDT(o.createdAt)} ${o.source === 'manual' ? '· يدوي' : ''} ${o.editedAt ? '· ✏️ معدّل' : ''}</div>
     <div class="muted">📞 <a href="tel:${esc(latin(o.phone))}">${esc(o.phone)}</a></div>
     <div class="muted">📍 ${esc([o.gov_ar, o.area_ar].filter(Boolean).join(' - '))} ${esc(o.address)}</div>
     ${payHtml(o)}
@@ -285,10 +292,11 @@ function orderCard(o, mode) {
     <div class="line"><b>الإجمالي ${money(o.total)}</b>${isDone(o) ? `<span class="tag green">ربح ${money(orderProfit(o))}</span>` : ''}</div>
     ${err ? `<div class="alert amber" style="margin:8px 0 0">⚠️ ${esc(err)}</div>` : ''}
     <div class="actions">
-      ${o.status === 'new' ? `<button class="btn ok" data-act="prepare" data-id="${o.id}">✅ جهّز الأوردر</button><button class="btn danger" data-act="reject" data-id="${o.id}">❌ رفض</button>` : ''}
+      ${o.status === 'new' ? `<button class="btn ok" data-act="prepare" data-id="${o.id}">✅ جهّز الأوردر</button><button class="btn" data-act="editOrder" data-id="${o.id}">✏️ تعديل</button><button class="btn danger" data-act="reject" data-id="${o.id}">❌ رفض</button>` : ''}
+      ${o.status === 'prepared' ? `<button class="btn sm" data-act="unprepare" data-id="${o.id}">↩️ تعديل (رجوع لجديد)</button>` : ''}
       ${o.payMethod && o.payMethod !== 'cod' && o.payStatus === 'pending' && o.status !== 'rejected' ? `<button class="btn sm ok" data-act="payOk" data-id="${o.id}">✅ وصل التحويل</button><button class="btn sm danger" data-act="payNo" data-id="${o.id}">❌ لم يصل</button>` : ''}
       ${o.status === 'prepared' ? `<button class="btn ok" data-act="deliver" data-id="${o.id}">🚚 تم التسليم</button>` : ''}
-      ${o.phone ? contactBtns(o) : ''}
+      ${o.phone ? contactBtns(o, waStatusMsg(o)) : ''}
       ${mode === 'sales' ? `<button class="btn sm danger" data-act="delOrder" data-id="${o.id}">🗑 إزالة</button>` : ''}
     </div></div>`;
 }
@@ -616,6 +624,38 @@ function renderCart() {
     <span><b>${money(c.qty * c.price)}</b> <button type="button" class="btn sm danger" data-act="rmLine" data-i="${i}">✕</button></span></div>`).join('') : '<div class="muted" style="margin-top:8px">لسه مفيش منتجات مضافة</div>')
     + `<div class="totals"><div class="line"><span>المنتجات</span><span>${money(sub)}</span></div><div class="line"><span>التوصيل</span><span>${money(del)}</span></div><div class="line"><b>الإجمالي</b><b>${money(sub + del)}</b></div></div>`;
 }
+/* ---------- تعديل الأوردر ---------- */
+const eItems = () => state.ecart.map(c => ({ ...c.line, qty: c.qty, price: c.price }));
+function editOrderSheet(o) {
+  state.eid = o.id;
+  state.ecart = o.items.map(i => ({ kind: i.kind, id: i.id, qty: i.qty, price: i.price, line: i }));
+  openSheet(`تعديل أوردر #${esc(o.no)}`, `<form data-form="editOrder" data-id="${o.id}" autocomplete="off">
+    <div class="card"><h2>بيانات العميل</h2><label>الاسم<input name="name" value="${esc(o.name)}" required></label><label>رقم التليفون<input name="phone" type="tel" inputmode="tel" value="${esc(o.phone || '')}" required></label><label>العنوان<input name="address" value="${esc(o.address || '')}"></label></div>
+    <div class="card"><h2>المنتجات</h2><div id="eBox"></div>
+      <label>إضافة منتج / عرض<select id="selProd">${optionsHtml()}</select></label>
+      <div class="row2"><label>الكمية<input id="selQty" type="number" inputmode="decimal" min="0" step="any" value="1"></label><label>سعر الوحدة<input id="selPrice" type="number" inputmode="decimal" min="0" step="any"></label></div>
+      <button type="button" class="btn block" data-act="eAdd">＋ إضافة للأوردر</button></div>
+    <div class="card"><label>سعر التوصيل<input name="delivery" id="edelivery" type="number" inputmode="decimal" min="0" step="any" value="${o.delivery || 0}"></label><label>ملاحظات<input name="note" value="${esc(o.note || '')}"></label></div>
+    <button class="btn primary" type="submit">حفظ التعديل</button></form>`);
+  const sel = $('#selProd'); if (sel && sel.selectedOptions[0]) $('#selPrice').value = sel.selectedOptions[0].dataset.price;
+  renderEdit();
+}
+function renderEdit() {
+  const box = $('#eBox'); if (!box) return;
+  const o = D.orders.find(x => x.id === state.eid) || {}, items = eItems();
+  const sub = items.reduce((t, i) => t + i.qty * i.price, 0), del = num($('#edelivery') && $('#edelivery').value), disc = Math.min(o.discount || 0, sub);
+  const err = items.length ? planDeduction(items).error : '';
+  box.innerHTML = (items.length ? items.map((i, k) => `<div class="cartline"><span>${esc(i.name_ar)}${i.kind === 'o' ? ' (عرض)' : ''} <span class="muted">(${money(i.price)})</span></span>
+    <span><button type="button" class="btn sm" data-act="eDec" data-i="${k}">−</button> <b>${qf(i.qty)}</b> <button type="button" class="btn sm" data-act="eInc" data-i="${k}">＋</button> <b>${money(i.qty * i.price)}</b> <button type="button" class="btn sm danger" data-act="eRm" data-i="${k}">✕</button></span></div>`).join('') : '<div class="muted">الأوردر فاضي — أضف منتج</div>')
+    + (err ? `<div class="alert amber" style="margin:8px 0 0">⚠️ ${esc(err)}</div>` : '')
+    + `<div class="totals"><div class="line"><span>المنتجات</span><span>${money(sub)}</span></div>${disc ? `<div class="line"><span>خصم</span><span>− ${money(disc)}</span></div>` : ''}<div class="line"><span>التوصيل</span><span>${money(del)}</span></div><div class="line"><b>الإجمالي</b><b>${money(sub - disc + del)}</b></div></div>`;
+}
+async function unprepareOrder(o) {
+  const bt = api.batch(); if (o.deducted) opsRestore(bt, o);
+  const items = o.items.map(i => ({ kind: i.kind, id: i.id, name_ar: i.name_ar, name_en: i.name_en || '', qty: i.qty, price: i.price, parts: i.parts }));
+  bt.update('orders', o.id, clean({ items, status: 'new', deducted: false, prepAt: 0, followDate: '' }));
+  try { await bt.commit(); toast('رجع الأوردر لجديد وانرجعت الكميات للمخزن'); } catch (e) { toast('تعذر الحفظ'); }
+}
 function offerSheet() {
   state.ocart = [];
   openSheet('عرض جديد', `<form data-form="saveOffer" autocomplete="off"><div class="card">
@@ -663,6 +703,21 @@ const actions = {
 
   reject: d => { const o = D.orders.find(x => x.id === d.id); openSheet('رفض الطلب', `<p class="muted">#${esc(o.no)} — ${esc(o.name)}</p><form data-form="reject" data-id="${o.id}"><label>سبب الرفض (اختياري)<input name="reason" placeholder="مثال: المنتج غير متاح"></label><button class="btn danger block" type="submit">تأكيد الرفض</button></form>`); },
   deliver: d => deliverOrder(d.id),
+  editOrder: d => { const o = D.orders.find(x => x.id === d.id); if (o && o.status === 'new') editOrderSheet(o); else toast('الأوردر مش جديد — استخدم «رجوع لجديد» الأول'); },
+  unprepare: d => { const o = D.orders.find(x => x.id === d.id); if (!o) return; confirmSheet('رجوع الأوردر لجديد', `أوردر #${esc(o.no)} هيرجع «جديد» وتترجع الكميات للمخزن، وبعد التعديل جهّزه تاني.`, [{ label: 'رجّعه لجديد', cls: 'primary', fn: () => unprepareOrder(o) }]); },
+  eInc: d => { const c = state.ecart[+d.i]; if (c) { c.qty += 1; renderEdit(); } },
+  eDec: d => { const c = state.ecart[+d.i]; if (c && c.qty > 1) { c.qty -= 1; renderEdit(); } else toast('للحذف استخدم ✕'); },
+  eRm: d => { state.ecart.splice(+d.i, 1); renderEdit(); },
+  eAdd: () => {
+    const [kind, id] = $('#selProd').value.split(':'), qty = num($('#selQty').value), price = num($('#selPrice').value);
+    if (!id || qty <= 0) return toast('اكتب كمية صحيحة');
+    const have = kind === 'p' ? availQty(id) : offerAvail(offer(id));
+    const already = state.ecart.filter(c => c.kind === kind && c.id === id).reduce((t, c) => t + c.qty, 0);
+    if (already + qty > have + 1e-9) return toast(`المتاح ${qf(have)} بس`);
+    const ex = state.ecart.find(c => c.kind === kind && c.id === id && c.price === price);
+    if (ex) ex.qty += qty; else state.ecart.push({ kind, id, qty, price, line: mkLine(kind, id, qty, price) });
+    $('#selQty').value = 1; renderEdit();
+  },
   delOrder: d => {
     const o = D.orders.find(x => x.id === d.id);
     const btns = o.deducted ? [{ label: 'إزالة وإرجاع الكميات للمخزن', cls: 'primary', fn: () => removeOrder(o, true) }, { label: 'إزالة بدون إرجاع', cls: 'danger', fn: () => removeOrder(o, false) }] : [{ label: 'إزالة الأوردر', cls: 'danger', fn: () => removeOrder(o, false) }];
@@ -798,6 +853,16 @@ const forms = {
     const v = Object.fromEntries(new FormData(f)); const ar = $('#marea'); if (ar && ar.selectedOptions[0] && ar.value) v.areaName = ar.selectedOptions[0].textContent;
     createManualOrder(v);
   },
+  editOrder: async f => {
+    const o = D.orders.find(x => x.id === f.dataset.id);
+    if (!o || o.status !== 'new') { closeSheet(); return toast('حالة الأوردر اتغيّرت — مش ممكن تعدّله'); }
+    if (!state.ecart.length) return toast('لازم منتج واحد على الأقل — لو عايز تلغيه استخدم «رفض»');
+    const v = Object.fromEntries(new FormData(f)), items = eItems(), subtotal = items.reduce((t, i) => t + i.qty * i.price, 0), delivery = num(v.delivery), discount = Math.min(o.discount || 0, subtotal);
+    try {
+      await api.update('orders', o.id, clean({ items, subtotal, discount, delivery, total: subtotal - discount + delivery, name: v.name.trim(), phone: v.phone.trim(), address: (v.address || '').trim(), note: (v.note || '').trim(), editedAt: Date.now(), editedBy: ME.name }));
+      closeSheet(); toast('✔ تم تعديل الأوردر — ابعت للعميل واتساب بالتعديل');
+    } catch (e) { toast('تعذر الحفظ'); }
+  },
   reject: f => { closeSheet(); rejectOrder(f.dataset.id, new FormData(f).get('reason').trim()); },
   doneFollow: async f => { try { await api.update('orders', f.dataset.id, { followDone: true, followNote: (new FormData(f).get('note') || '').trim() }); closeSheet(); toast('تم تسجيل المتابعة ✅'); } catch (e) { toast('تعذر الحفظ'); } },
   addZone: async f => { const v = Object.fromEntries(new FormData(f)); try { await api.set('zones', api.newId('zones'), { gov: v.gov, name_ar: v.name_ar.trim(), name_en: v.name_en.trim(), fee: num(v.fee) }); state.zoneGov = v.gov; f.reset(); toast('تمت الإضافة'); refresh(); } catch (e) { toast('تعذر الحفظ'); } },
@@ -842,7 +907,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (f && forms[f.dataset.form]) { e.preventDefault(); forms[f.dataset.form](f); } });
 document.addEventListener('input', e => {
-  if (e.target.id === 'q') { state.q = e.target.value; refresh(); } else if (e.target.id === 'delivery') renderCart();
+  if (e.target.id === 'q') { state.q = e.target.value; refresh(); } else if (e.target.id === 'delivery') renderCart(); else if (e.target.id === 'edelivery') renderEdit();
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'selProd') { const o = e.target.selectedOptions[0]; if (o) $('#selPrice').value = o.dataset.price; }
