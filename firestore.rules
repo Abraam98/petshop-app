@@ -36,6 +36,15 @@ service cloud.firestore {
     }
 
     // الكتالوج: يقرأه أي مستخدم مسجّل، ويعدّله الفريق فقط
+    // ===== استوديو البراند (للتاجر والمساعدين فقط) =====
+    match /studio/{id}          { allow read, write: if isStaff(); }
+    match /studio_research/{id} { allow read, write: if isStaff(); }
+    match /studio_content/{id}  { allow read, write: if isStaff(); }
+    match /studio_results/{id}  { allow read, write: if isStaff(); }
+    match /studio_videos/{id}   { allow read, write: if isStaff(); }
+    match /studio_faq/{id}      { allow read, write: if isStaff(); }
+    match /studio_assets/{id}   { allow read, write: if isStaff(); }
+
     match /products/{id} { allow read: if signedIn(); allow write: if isStaff(); }
     match /offers/{id}   { allow read: if signedIn(); allow write: if isStaff(); }
     match /zones/{id}    { allow read: if signedIn(); allow write: if isStaff(); }

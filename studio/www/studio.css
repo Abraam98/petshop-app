@@ -1,0 +1,65 @@
+/* استوديو البراند — إضافات فوق base.css */
+.toplogo{height:30px;width:auto;background:#fff;border-radius:8px;padding:2px 5px}
+.tabs{display:flex;overflow-x:auto;scrollbar-width:none;grid-template-columns:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;min-width:68px}
+main{max-width:860px}
+.clickable{cursor:pointer}
+.sub{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:var(--bg)}
+.sub.off{opacity:.5}
+.sub .line{margin-bottom:4px}
+.kv{display:flex;gap:8px;font-size:14px;margin:4px 0;line-height:1.55}
+.kv>span{flex:0 0 auto;color:var(--muted);min-width:22px;font-size:12.5px;padding-top:1px}
+.kv>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.btn.on2,.chip.on2{background:var(--soft)}
+.chip input{margin:0}
+.hookline{margin-top:6px;font-size:14px;color:var(--accent);font-weight:700}
+.hookopt{border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;margin:6px 0;cursor:pointer}
+.hookopt.on{border-color:var(--brand);background:var(--soft)}
+.thumbs{display:flex;gap:6px;margin-top:8px;overflow-x:auto}
+.thumbs img{height:64px;width:auto;border-radius:8px;border:1px solid var(--line)}
+.thumbs.big{flex-wrap:wrap}
+.thumbs.big .imgcell{width:calc(50% - 4px)}
+.thumbs.big img{height:auto;width:100%;display:block;margin-bottom:5px}
+.dzprev{margin:10px 0;text-align:center;background:var(--bg);border-radius:12px;padding:8px}
+.dzprev canvas{max-width:100%;max-height:48vh;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#busy{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:20px}
+.busybox{background:var(--card);border-radius:18px;padding:22px 26px;text-align:center;max-width:340px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.busybox .bar{margin-top:12px}
+.spin{width:38px;height:38px;border:4px solid var(--soft);border-top-color:var(--brand);border-radius:50%;margin:0 auto 12px;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.colorrow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.colorrow input[type=color]{padding:2px;height:44px}
+.bprev{border:1px dashed var(--line);border-radius:14px;padding:10px;text-align:center}
+.bprev canvas,.bprev img{max-width:100%;border-radius:10px}
+.nums{font-size:14px;margin:6px 0}
+.hrow{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin:10px 0}
+.hrow .hbar{grid-column:1/-1}
+.hbar{position:relative;height:24px;background:var(--soft);border-radius:8px;overflow:hidden}
+.hbar i{position:absolute;inset-block:0;inset-inline-start:0;background:var(--brand);opacity:.35;border-radius:8px}
+.hbar span{position:relative;font-size:12.5px;line-height:24px;padding:0 8px}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px}
+.chk input{width:auto;margin:0}
+.cal{overflow-x:auto}
+.cal .dow,.cal .grid{display:grid;grid-template-columns:repeat(7,minmax(46px,1fr));gap:4px;min-width:340px}
+.cal .dow span{text-align:center;font-size:12px;color:var(--muted);padding:4px 0}
+.day{min-height:78px;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--bg);cursor:pointer;overflow:hidden}
+.day.empty{border:0;background:none}
+.day.today{border-color:var(--brand);background:var(--soft)}
+.day b{font-size:12px;color:var(--muted)}
+.ev{font-size:10.5px;line-height:1.25;margin-top:2px;padding:2px 4px;border-radius:6px;background:var(--amber-soft);color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.ready,.ev.filmed{background:var(--soft);color:var(--brand)}
+.ev.edited,.ev.posted{background:var(--green-soft);color:var(--green)}
+.scene b{font-size:13px}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (min-width:900px){
+  main{max-width:none;margin:0;padding-inline:218px 28px}
+  .tabs{top:60px;bottom:0;inset-inline:0 auto;width:194px;flex-direction:column;overflow:visible;border-top:0;border-inline-end:1px solid var(--line);padding:14px 8px}
+  .tabs button{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:10px;font-size:15px;padding:12px 14px;border-radius:12px}
+  .tabs button.on{background:var(--soft)}
+  .sheet{align-items:center;justify-content:center}.sheet .panel{border-radius:20px;max-width:640px;max-height:88vh}
+  .menu{grid-template-columns:repeat(4,1fr)}
+  .day{min-height:100px}
+}
+
+.stats{grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}

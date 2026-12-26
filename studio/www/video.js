@@ -1,0 +1,167 @@
+'use strict';
+/* تبويب المونتاج: رفع → تفريغ صوت (Gemini) → مشاهد/جمل مهمة → حذف سكوت وتكرار → ضبط صوت → ترجمة + لوجو + لقطات مساعدة → تصدير mp4 */
+let VF = null;   // الملف الأصلي
+let V = null;    // حالة التحليل
+let VOUT = null; // { url, blob, outDur }
+
+const parseT = t => { if (typeof t === 'number') return t; const m = String(t || '').split(':').map(Number); return m.some(isNaN) ? 0 : m.reduce((a, x) => a * 60 + x, 0); };
+const ROLE = { hook: ['🪝 هوك', 'amber'], key: ['⭐ جملة مهمة', 'green'], filler: ['حشو', 'red'], repeat: ['تكرار', 'red'], normal: ['', ''] };
+
+function buildBlocks(info, silences, tr) {
+  const pad = 0.12, D = info.duration; let iv = [], cur = 0;
+  silences.forEach(s => { const e = Math.min(D, s.start + pad); if (e - cur > 0.3) iv.push([Math.max(0, cur - pad * 0), e]); cur = Math.max(cur, s.end - pad); });
+  if (D - cur > 0.3) iv.push([cur, D]);
+  if (!iv.length) iv = [[0, D]];
+  const merged = []; iv.forEach(x => { const l = merged[merged.length - 1]; if (l && x[0] - l[1] < 0.05) l[1] = x[1]; else merged.push([...x]); });
+  const blocks = merged.map(([s, e], i) => ({ id: i, s, e, text: '', roles: [], broll: null, brollHint: '', keep: true }));
+  tr.forEach(t => {
+    const mid = (t.start + t.end) / 2; let b = blocks.find(b => mid >= b.s && mid <= b.e);
+    if (!b) b = blocks.slice().sort((x, y) => Math.min(Math.abs(mid - x.s), Math.abs(mid - x.e)) - Math.min(Math.abs(mid - y.s), Math.abs(mid - y.e)))[0];
+    if (!b) return; b.text += (b.text ? ' ' : '') + (t.text || '').trim(); b.roles.push(t.role || 'normal'); if (t.broll && !b.brollHint) b.brollHint = t.broll;
+  });
+  blocks.forEach(b => {
+    const r = b.roles, bad = r.length && r.every(x => x === 'filler' || r.includes('repeat') && x === 'repeat');
+    b.role = r.includes('hook') ? 'hook' : r.includes('key') ? 'key' : bad ? (r.includes('repeat') ? 'repeat' : 'filler') : 'normal';
+    if (bad) b.keep = false; if (!b.text && b.e - b.s < 0.8 && tr.length) b.keep = false;   // نقطة صوت/ضجيج
+  });
+  return blocks;
+}
+const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => b.e - b.s)) : 0;
+
+TABS.video = {
+  render() {
+    const cs = [...S.content].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), pre = S.vidFor || (V && V.contentId) || '';
+    let h = `<div class="card"><h2>🎬 مونتاج تلقائي</h2>
+      <label>مربوط بمحتوى (اختياري — بيساعد الـAI يفهم الكلام ويحسّن الربط في التعلم)<select id="vcontent" data-chg="vcontent"><option value="">— بدون —</option>${cs.map(c => `<option value="${c.id}" ${c.id === pre ? 'selected' : ''}>${esc(ctitle(c))}</option>`).join('')}</select></label>
+      <label>الفيديو اللي صورته<input type="file" id="vfile" accept="video/*" data-chg="vfile">${VF ? `<span class="muted">📄 ${esc(VF.name)} (${(VF.size / 1048576).toFixed(1)}MB)</span>` : ''}</label>
+      <div class="row2"><label>حساسية السكوت<select id="vsil"><option value="0.45">عادي (0.45ث)</option><option value="0.3">حاسم (0.3ث)</option><option value="0.8">خفيف (0.8ث)</option></select></label>
+      <label>جودة التصدير<select id="vres"><option value="720">720 (أفضل)</option><option value="540">540 (أسرع)</option></select></label></div>
+      <button class="btn primary block" data-act="vAnalyze" ${VF ? '' : 'disabled'}>🔍 حلّل الفيديو</button>
+      <p class="muted">المونتاج بيتم على جهازك داخل المتصفح (من غير رفع الفيديو لأي سيرفر)، بس الصوت بيروح لـGemini للتفريغ. الأفضل فيديوهات أقل من 3 دقايق.</p></div>`;
+    if (V) h += analysisHtml();
+    if (VOUT) h += `<div class="card"><h2>✅ الفيديو جاهز</h2><video src="${VOUT.url}" controls playsinline style="width:100%;border-radius:12px;max-height:60vh"></video>
+      <p class="muted">المدة بعد المونتاج ${VOUT.outDur.toFixed(1)} ث · اتشال ${Math.max(0, V.info.duration - VOUT.outDur).toFixed(1)} ث</p>
+      <button class="btn primary block" data-act="vDownload">⬇️ نزّل الفيديو</button></div>`;
+    const past = [...S.videos].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
+    if (past.length) h += `<h2 class="sec">مونتاجات سابقة</h2>${past.map(v => `<div class="card line"><div><b>${esc(v.name || 'فيديو')}</b><div class="muted">${fmtDT(v.createdAt)} · ${v.inDur ? v.inDur.toFixed(0) : '?'}ث ← ${v.outDur ? v.outDur.toFixed(0) : '?'}ث${v.contentId && contentOf(v.contentId) ? ' · 🔗 ' + esc(ctitle(contentOf(v.contentId))) : ''}</div></div></div>`).join('')}`;
+    return h;
+  }
+};
+function analysisHtml() {
+  const i = V.info, kd = keptDur();
+  return `<div class="card"><h2>📋 المشاهد (${V.blocks.length})</h2>
+    <div class="stats"><div class="stat"><small>الأصلي</small><b>${i.duration.toFixed(1)}ث</b></div><div class="stat"><small>بعد الحذف</small><b>${kd.toFixed(1)}ث</b></div><div class="stat"><small>اتشال</small><b>${Math.max(0, i.duration - kd).toFixed(1)}ث</b></div></div>
+    ${V.summary ? `<div class="alert green">📌 ${esc(V.summary)}</div>` : ''}
+    ${V.blocks.map((b, k) => `<div class="sub seg ${b.keep ? '' : 'off'}"><div class="line"><label style="margin:0"><input type="checkbox" ${b.keep ? 'checked' : ''} data-chg="vkeep" data-i="${k}" style="width:auto"> ${b.s.toFixed(1)}–${b.e.toFixed(1)}ث</label>${ROLE[b.role][0] ? `<span class="tag ${ROLE[b.role][1]}">${ROLE[b.role][0]}</span>` : ''}</div>
+      <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea>
+      <div class="line"><button class="btn sm" data-act="vbroll" data-i="${k}">🎞️ ${b.broll ? 'لقطة مساعدة ✔' : 'لقطة مساعدة'}</button>${b.brollHint ? `<span class="muted">اقتراح: ${esc(b.brollHint)}</span>` : ''}</div></div>`).join('')}</div>
+    <div class="card"><h2>🎛️ الإضافات</h2>
+      ${[['subs', 'ترجمة على الفيديو'], ['logo', 'لوجو البراند'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
+      <button class="btn primary block" data-act="vRender" style="margin-top:8px">🎞️ اعمل المونتاج</button></div>`;
+}
+
+CHG.vfile = el => { VF = el.files[0] || null; V = null; VOUT = null; S.vidFor = ($('#vcontent') || {}).value || S.vidFor; rerender(); };
+INP.vtext = el => { V.blocks[+el.dataset.i].text = el.value; };
+CHG.vcontent = el => { S.vidFor = el.value; if (V) V.contentId = el.value; };
+CHG.vkeep = el => { V.blocks[+el.dataset.i].keep = el.checked; VOUT = null; rerender(); };
+CHG.vopt = el => { V.opts[el.dataset.k] = el.checked; };
+
+ACT.vAnalyze = async () => {
+  if (!VF) return; const cid = $('#vcontent').value, silD = +$('#vsil').value, res = +$('#vres').value;
+  await work('🔍 بحلّل الفيديو…', async set => {
+    const info = await VE.analyze(VF, { noise: -32, minSilence: silD }, m => set(m));
+    if (!info.duration) throw new Error('مقدرتش أقرا الفيديو ده — جرّب mp4 تاني');
+    let tr = [], summary = '';
+    if (info.audio && GEM.hasKey()) {
+      set('✍️ Gemini بيحوّل الكلام لنص…');
+      const c = cid && contentOf(cid), vocab = S.products.slice(0, 40).map(p => p.name).join('، ');
+      const r = await GEM.askJSON({
+        json: true, temperature: 0.2,
+        parts: [{ inlineData: { mimeType: 'audio/mp3', data: GEM.b64(info.audio) } }],
+        system: 'أنت مفرّغ صوت محترف للهجة المصرية. اكتب الكلام كما قيل بالعامية المصرية بحروف عربية سليمة وبعلامات ترقيم، من غير تغيير المعنى. التوقيتات بالثواني من بداية الملف بدقة.',
+        prompt: `فرّغ الكلام في الملف الصوتي ده لجمل قصيرة مع توقيت بداية ونهاية كل جملة (بالثواني، أرقام عشرية). حدّد لكل جملة role: hook (الجملة الافتتاحية الجاذبة) أو key (جملة مهمة فيها الفايدة أو العرض) أو filler (حشو ونحنحة وتردد مثل إيه/يعني/آآ) أو repeat (تكرار لجملة اتقالت قبل كده أو محاولة فاشلة قبل إعادة الجملة) أو normal. لو الجملة محتاجة لقطة مساعدة تشرح الكلام (منتج، حيوان، حركة) اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}${c.script ? '\nالسكريبت المخطّط (للمقارنة فقط): ' + ((c.script.scenes || []).map(s => s.voice).join(' ')).slice(0, 1500) : ''}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
+      });
+      tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || '';
+    } else if (info.audio) toast('مفيش مفتاح Gemini — هيتعمل قص السكوت بس من غير ترجمة');
+    V = { info, contentId: cid, res, blocks: buildBlocks(info, info.silences, tr), summary, opts: { subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
+    VOUT = null; S.vidFor = cid;
+  }); rerender();
+};
+
+/* ---------- لقطات مساعدة ---------- */
+ACT.vbroll = d => {
+  const b = V.blocks[+d.i], c = V.contentId && contentOf(V.contentId), pr = c && S.products.find(p => p.id === c.productId);
+  S.ui.vb = +d.i;
+  openSheet('🎞️ لقطة مساعدة', `${b.broll ? `<img src="${b.broll}" style="width:100%;border-radius:10px;margin-bottom:8px" alt="">` : ''}
+    <label>وصف (للـAI)<input id="vbp" dir="auto" value="${esc(b.brollHint)}" placeholder="قطة بتاكل بشهية"></label>
+    <button class="btn block" data-act="vbAI" style="margin-bottom:8px">🤖 ولّد لقطة بالـAI</button>
+    <label class="btn block" style="text-align:center;margin-bottom:8px">📁 ارفع صورة<input type="file" accept="image/*" data-chg="vbUpload" hidden></label>
+    ${pr && productImg(pr.id) ? `<button class="btn block" data-act="vbProd" style="margin-bottom:8px">📦 صورة المنتج (${esc(pr.name)})</button>` : ''}
+    ${b.broll ? `<button class="btn danger block" data-act="vbClear">شيل اللقطة</button>` : ''}`);
+};
+const setBroll = u => { V.blocks[S.ui.vb].broll = u; closeSheet(); VOUT = null; rerender(); };
+CHG.vbUpload = async el => { if (el.files[0]) setBroll(await compressImage(el.files[0], 1280, .82)); };
+ACT.vbProd = () => { const c = contentOf(V.contentId); setBroll(productImg(c.productId)); };
+ACT.vbClear = () => setBroll(null);
+ACT.vbAI = () => { const p = $('#vbp').value.trim(); if (!p) return toast('اكتب وصف اللقطة'); return work('🤖 بولّد اللقطة…', async () => { const u = await aiBackground(p + '. vertical composition, realistic photo style.', ''); setBroll(u); }); };
+
+/* ---------- طبقة الترجمة والهوية ---------- */
+function chunkText(text, n = 5) { const w = String(text || '').split(/\s+/).filter(Boolean), out = []; for (let i = 0; i < w.length; i += n) out.push(w.slice(i, i + n)); return out; }
+async function drawOverlay(W, H, st, assets) {
+  const b = brandOf(), v = b.visual, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  if (st.broll) { coverDraw(c, assets[st.broll], 0, 0, W, H); const g = c.createLinearGradient(0, H * .6, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
+  if (st.hook) {
+    const bw = W * .86, x = (W - bw) / 2; c.font = `900 ${Math.round(W * .075)}px "${v.fontHeading}"`; const ls = wrapText(c, st.hook, bw - 60).slice(0, 3), lh = W * .1, bh = ls.length * lh + 50, y = H * .13;
+    c.fillStyle = v.colors.primary; rr(c, x, y, bw, bh, 28); c.fill(); c.strokeStyle = v.colors.secondary; c.lineWidth = 6; rr(c, x, y, bw, bh, 28); c.stroke();
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'top'; c.direction = 'rtl'; ls.forEach((l, i) => c.fillText(l, W / 2, y + 25 + i * lh));
+  }
+  if (st.cue) {
+    const fs = Math.round(W * .062); c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const ls = wrapText(c, st.cue, W * .84), lh = fs * 1.35, bh = ls.length * lh + 36, bw = Math.min(W * .92, Math.max(...ls.map(l => c.measureText(l).width)) + 70), by = H * .72 - bh / 2;
+    c.fillStyle = 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill(); c.fillStyle = v.colors.secondary; rr(c, (W - bw) / 2 + 24, by + bh - 9, bw - 48, 5, 3); c.fill();
+    c.fillStyle = '#fff'; ls.forEach((l, i) => c.fillText(l, W / 2, by + 18 + lh * (i + .5)));
+  }
+  if (st.logo) {
+    try { const lg = await loadImg(brandLogoURL()), lh = Math.round(W * .12), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(W * .04);
+      const lx = /left/.test(pos) ? pad : /center/.test(pos) ? (W - lw) / 2 : W - lw - pad, ly = /bottom/.test(pos) ? H - lh - pad - H * .05 : pad + H * .02;
+      c.fillStyle = 'rgba(255,255,255,.9)'; rr(c, lx - 10, ly - 6, lw + 20, lh + 12, 18); c.fill(); c.drawImage(lg, lx, ly, lw, lh); } catch (e) { /* no logo */ }
+  }
+  return new Promise(r => cv.toBlob(async bl => r(new Uint8Array(await bl.arrayBuffer())), 'image/png'));
+}
+async function buildFrames(W, H, kept, opts, hookText) {
+  const assets = {}; let tot = 0; const cues = [], brolls = [];
+  for (const b of kept) {
+    const d = b.e - b.s, t0 = tot;
+    if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, x.join(' ')]); t += dd; }); }
+    if (b.broll) { assets[b.broll] = assets[b.broll] || await loadImg(b.broll); brolls.push([t0, t0 + Math.min(d, 3.2), b.broll]); }
+    tot += d;
+  }
+  const hookOn = opts.hookTitle && hookText ? Math.min(3, tot) : 0;
+  const pts = uniq([0, tot, hookOn, ...cues.flatMap(x => [x[0], x[1]]), ...brolls.flatMap(x => [x[0], x[1]])].map(x => +Math.min(tot, x).toFixed(3))).sort((a, b) => a - b);
+  const frames = [], cache = {};
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], z = pts[i + 1], m = (a + z) / 2; if (z - a < 0.02) continue;
+    const cue = (cues.find(x => m >= x[0] && m < x[1]) || [])[2] || '', br = (brolls.find(x => m >= x[0] && m < x[1]) || [])[2] || '', hk = m < hookOn ? hookText : '';
+    const key = [cue, br ? 'b' + Object.keys(assets).indexOf(br) : '', hk].join('|');
+    if (!cache[key]) cache[key] = await drawOverlay(W, H, { cue, broll: br, hook: hk, logo: opts.logo }, assets);
+    const l = frames[frames.length - 1]; if (l && l.key === key) l.dur += z - a; else frames.push({ key, png: cache[key], dur: z - a });
+  }
+  return { frames, total: tot };
+}
+ACT.vRender = async () => {
+  const kept = V.blocks.filter(b => b.keep); if (!kept.length) return toast('اختار مقطع واحد على الأقل');
+  const portrait = V.info.height >= V.info.width, short = V.res, W = portrait ? short : Math.round(short * 16 / 9 / 2) * 2, H = portrait ? Math.round(short * 16 / 9 / 2) * 2 : short;
+  const c = V.contentId && contentOf(V.contentId);
+  await work('بجهّز الترجمة والهوية…', async set => {
+    await Promise.all([loadFont(brandOf().visual.fontHeading), loadFont(brandOf().visual.fontBody)]);
+    const { frames, total } = await buildFrames(W, H, kept, V.opts, c && c.hookText);
+    const blob = await VE.render(VF, { keep: kept.map(b => [b.s, b.e]), width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
+    if (VOUT) URL.revokeObjectURL(VOUT.url);
+    VOUT = { blob, url: URL.createObjectURL(blob), outDur: total };
+    const id = api.newId('studio_videos');
+    await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total, removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => b.text).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
+    if (c) await api.update('studio_content', c.id, { editId: id, status: c.status === 'posted' ? 'posted' : 'edited' });
+    V.videoId = id; toast('✔ المونتاج خلص');
+  }); rerender();
+};
+ACT.vDownload = () => dl(VOUT.blob, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`);
