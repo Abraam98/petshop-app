@@ -81,6 +81,10 @@ jobs:
           cp -r merchant/www/. site/
           cp -r shared/. site/
           cp firebase-config.js site/firebase-config.js
+          mkdir -p site/studio
+          cp -r studio/www/. site/studio/
+          cp -r shared/. site/studio/
+          cp firebase-config.js site/studio/firebase-config.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
