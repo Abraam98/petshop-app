@@ -107,13 +107,15 @@ ACT.vAnalyze = async () => {
     if (info.audio && GEM.hasKey()) {
       set('✍️ Gemini بيحوّل الكلام لنص…');
       const c = cid && contentOf(cid), vocab = S.products.slice(0, 40).map(p => p.name).join('، ');
-      const r = await GEM.askJSON({
+      let r = null;
+      try { r = await GEM.askJSON({
         json: true, temperature: 0.2,
         parts: [{ inlineData: { mimeType: 'audio/mp3', data: GEM.b64(info.audio) } }],
         system: 'أنت مفرّغ صوت محترف للهجة المصرية. اكتب الكلام كما قيل بالعامية المصرية بحروف عربية سليمة وبعلامات ترقيم، من غير تغيير المعنى. التوقيتات بالثواني من بداية الملف بدقة.',
         prompt: `فرّغ الكلام في الملف الصوتي ده لجمل قصيرة مع توقيت بداية ونهاية كل جملة (بالثواني، أرقام عشرية). حدّد لكل جملة role: hook (الجملة الافتتاحية الجاذبة) أو key (جملة مهمة فيها الفايدة أو العرض) أو filler (حشو ونحنحة وتردد مثل إيه/يعني/آآ) أو repeat (تكرار لجملة اتقالت قبل كده أو محاولة فاشلة قبل إعادة الجملة) أو normal. لو الجملة محتاجة لقطة مساعدة تشرح الكلام (منتج، حيوان، حركة) اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}${c.script ? '\nالسكريبت المخطّط (للمقارنة فقط): ' + ((c.script.scenes || []).map(s => s.voice).join(' ')).slice(0, 1500) : ''}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
       });
-      tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || '';
+      } catch (e) { toast('تعذّر تفريغ الكلام (' + e.message + ') — كملت بقص السكوت بس، تقدر تكتب الترجمة بإيدك'); }
+      if (r) { tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || ''; }
     } else if (info.audio) toast('مفيش مفتاح Gemini — هيتعمل قص السكوت بس من غير ترجمة');
     V = { info, contentId: cid, res, blocks: buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
     VOUT = null; S.vidFor = cid;

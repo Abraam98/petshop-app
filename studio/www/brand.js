@@ -81,7 +81,7 @@ TABS.brand = {
         <label>استدارة الأركان (px)<input name="vis_radius" type="number" value="${esc(vis.radius)}" data-inp="prevUpdate"></label>
         <label><input type="checkbox" name="vis_watermark" ${vis.watermark ? 'checked' : ''} style="width:auto;margin-inline-end:6px"> اللوجو والهاندل على كل صورة/فيديو</label>
         ${ta('vis_imageStyle', 'أسلوب الصور (بيتبعت لمولّد الصور)', vis.imageStyle, 3)}${ta('vis_layoutRules', 'قواعد التصميم والعرض', vis.layoutRules, 3)}
-        <div class="photo-prev"><img class="thumb" src="${esc(brandLogoURL())}" style="object-fit:contain;background:#fff" alt=""><label class="btn sm" style="margin:0">رفع لوجو<input type="file" accept="image/*" data-chg="brandLogo" hidden></label>${vis.logo ? '<button type="button" class="btn sm" data-act="resetLogo">استخدم اللوجو الافتراضي</button>' : ''}</div>
+        <div class="photo-prev"><img class="thumb" src="${esc(vis.logo || 'logo.png')}" style="object-fit:contain;background:#fff" alt=""><label class="btn sm" style="margin:0">رفع لوجو<input type="file" accept="image/*" data-chg="brandLogo" hidden></label>${vis.logo ? '<button type="button" class="btn sm" data-act="resetLogo">استخدم اللوجو الافتراضي</button>' : ''}</div>
         <div id="brandPrev" class="bprev" style="--bp:${c.primary};--bs:${c.secondary};--ba:${c.accent};--bb:${c.bg};--bt:${c.text};--fh:'${vis.fontHeading}';--fb:'${vis.fontBody}';--rad:${vis.radius}px"><h4>${esc(b.name)}</h4><p>ده شكل النص والألوان بالهوية دي. اطلب دلوقتي 🐾</p><span>اطلب الآن</span></div>
       </details>
       <details class="card"><summary><b>٥) منافسين وأفكاري</b></summary>
@@ -100,8 +100,8 @@ ACT.addPil = edit(d => d.pillars.push({ name: '', desc: '', share: 10 }));
 ACT.delPil = dd => edit(d => d.pillars.splice(+dd.i, 1))();
 ACT.addComp = edit(d => d.competitors.push({ name: '', url: '' }));
 ACT.delComp = dd => edit(d => d.competitors.splice(+dd.i, 1))();
-ACT.resetLogo = edit(d => { d.visual.logo = ''; });
-CHG.brandLogo = async el => { const f = el.files[0]; if (!f) return; const f2 = brandForm(); if (f2) collectBrand(f2); try { draft().visual.logo = await fileToPNG(f); rerender(); } catch (e) { toast('تعذر قراءة الصورة'); } };
+ACT.resetLogo = async () => { const f = brandForm(), d = f ? collectBrand(f) : draft(); d.visual.logo = ''; await dbSave('studio', 'brand', d); S.bd = null; toast('✔ رجع اللوجو الافتراضي'); };
+CHG.brandLogo = async el => { const f = el.files[0]; if (!f) return; const f2 = brandForm(); if (f2) collectBrand(f2); try { let u = await fileToPNG(f); if (u.length > 700000) u = await fileToPNG(f, 320); const d = draft(); d.visual.logo = u; await dbSave('studio', 'brand', d); S.bd = null; toast('✔ اتحفظ اللوجو الجديد'); } catch (e) { toast('تعذر قراءة الصورة أو حفظها'); } el.value = ''; };
 FORM.saveBrand = async f => {
   const d = collectBrand(f); if (!d.name.trim()) return toast('اكتب اسم البراند');
   await dbSave('studio', 'brand', d); S.bd = null; toast('✔ اتحفظت الهوية');

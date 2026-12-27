@@ -18,14 +18,33 @@ window.GEM = (() => {
     return 'خطأ من Gemini: ' + (m.slice(0, 160) || status);
   };
 
-  async function call(model, body, signal) {
-    if (!key()) throw new GemError('حط مفتاح Gemini في الإعدادات الأول', 'nokey');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const FALLBACK = 'gemini-2.5-flash-lite';
+  async function once(model, body, signal) {
     let res;
     try { res = await fetch(`${BASE()}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body), signal }); }
     catch (e) { throw new GemError('مفيش اتصال بـ Gemini — اتأكد من الإنترنت', 'net'); }
     let j = null; try { j = await res.json(); } catch (e) { /* ignore */ }
-    if (!res.ok) throw new GemError(friendly(res.status, j), res.status);
+    if (!res.ok) { const err = new GemError(friendly(res.status, j), res.status); const m = /retry in ([\d.]+)s/i.exec((j && j.error && j.error.message) || ''); err.retryAfter = m ? +m[1] : 0; throw err; }
     return j;
+  }
+  /* بيعيد المحاولة تلقائي لو السيرفر مشغول (500/503) أو الحصة في الدقيقة، وبعدها بيجرّب موديل أخف */
+  async function call(model, body, signal) {
+    if (!key()) throw new GemError('حط مفتاح Gemini في الإعدادات الأول', 'nokey');
+    const say = m => { try { if (typeof busy === 'function') busy(m); } catch (e) { /* ignore */ } };
+    const plan = [model, model, model, model !== FALLBACK ? FALLBACK : model], waits = [4, 8, 15, 0];
+    let last;
+    for (let i = 0; i < plan.length; i++) {
+      try { return await once(plan[i], body, signal); }
+      catch (e) {
+        last = e; const transient = [500, 502, 503, 504, 'net'].includes(e.code), rate = e.code === 429 && e.retryAfter && e.retryAfter <= 40 && i < 2;
+        if (!(transient || rate) || i === plan.length - 1) throw e;
+        const w = rate ? Math.ceil(e.retryAfter) + 1 : waits[i];
+        say(`Gemini مشغول — بحاول تاني بعد ${w} ثانية… (${i + 1}/3)`); await sleep(w * 1000);
+        if (i === plan.length - 2 && plan[i + 1] !== model) say('بجرّب موديل أخف…');
+      }
+    }
+    throw last;
   }
 
   const textOf = j => ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || '').join('');
