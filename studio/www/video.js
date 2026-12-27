@@ -21,12 +21,28 @@ function buildBlocks(info, silences, tr) {
   });
   blocks.forEach(b => {
     const r = b.roles, bad = r.length && r.every(x => x === 'filler' || r.includes('repeat') && x === 'repeat');
-    b.role = r.includes('hook') ? 'hook' : r.includes('key') ? 'key' : bad ? (r.includes('repeat') ? 'repeat' : 'filler') : 'normal';
+    b.emph = false; b.role = r.includes('hook') ? 'hook' : r.includes('key') ? 'key' : bad ? (r.includes('repeat') ? 'repeat' : 'filler') : 'normal';
+    b.emph = b.role === 'key' || b.role === 'hook';
     if (bad) b.keep = false; if (!b.text && b.e - b.s < 0.8 && tr.length) b.keep = false;   // نقطة صوت/ضجيج
   });
   return blocks;
 }
-const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => b.e - b.s)) : 0;
+
+/* ---------- حفظ الفيديوهات الجاهزة في المتصفح 24 ساعة عشان تقدر تنزّلها تاني ---------- */
+const KEEP_MS = 24 * 3600 * 1000; let VSAVED = null;
+const idb = () => new Promise((res, rej) => { const q = indexedDB.open('studio-videos', 1); q.onupgradeneeded = () => q.result.createObjectStore('v', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+const idbDo = async (mode, fn) => { try { const db = await idb(); return await new Promise((res, rej) => { const t = db.transaction('v', mode), r = fn(t.objectStore('v')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }); } catch (e) { return null; } };
+async function loadSaved() {
+  const all = (await idbDo('readonly', st => st.getAll())) || [], now = Date.now();
+  for (const v of all) if (now - v.createdAt > KEEP_MS) await idbDo('readwrite', st => st.delete(v.id));
+  VSAVED = all.filter(v => now - v.createdAt <= KEEP_MS).sort((a, b) => b.createdAt - a.createdAt);
+  if (S.tab === 'video') rerender();
+}
+const saveLocal = (id, name, blob, outDur) => idbDo('readwrite', st => st.put({ id, name, blob, outDur, createdAt: Date.now() })).then(loadSaved);
+ACT.vsDl = d => { const v = (VSAVED || []).find(x => x.id === d.id); if (v) dl(v.blob, v.name); };
+ACT.vsDel = async d => { await idbDo('readwrite', st => st.delete(d.id)); await loadSaved(); };
+const bsp = b => +(b.speed || 1);
+const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => (b.e - b.s) / bsp(b))) : 0;
 
 TABS.video = {
   render() {
@@ -42,6 +58,8 @@ TABS.video = {
     if (VOUT) h += `<div class="card"><h2>✅ الفيديو جاهز</h2><video src="${VOUT.url}" controls playsinline style="width:100%;border-radius:12px;max-height:60vh"></video>
       <p class="muted">المدة بعد المونتاج ${VOUT.outDur.toFixed(1)} ث · اتشال ${Math.max(0, V.info.duration - VOUT.outDur).toFixed(1)} ث</p>
       <button class="btn primary block" data-act="vDownload">⬇️ نزّل الفيديو</button></div>`;
+    if (VSAVED === null) loadSaved();
+    if (VSAVED && VSAVED.length) h += `<div class="card"><h2>💾 فيديوهاتك الجاهزة (متاحة 24 ساعة على الجهاز ده)</h2>${VSAVED.map(v => `<div class="line sub"><div><b>${esc(v.name)}</b><div class="muted">${v.outDur ? v.outDur.toFixed(0) + 'ث · ' : ''}${(v.blob.size / 1048576).toFixed(1)}MB · اتعمل ${ago(v.createdAt)} · يتمسح بعد ${Math.max(1, Math.round((KEEP_MS - (Date.now() - v.createdAt)) / 3600000))} ساعة</div></div><div><button class="btn sm primary" data-act="vsDl" data-id="${v.id}">⬇️</button> <button class="btn sm danger" data-act="vsDel" data-id="${v.id}">✕</button></div></div>`).join('')}</div>`;
     const past = [...S.videos].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
     if (past.length) h += `<h2 class="sec">مونتاجات سابقة</h2>${past.map(v => `<div class="card line"><div><b>${esc(v.name || 'فيديو')}</b><div class="muted">${fmtDT(v.createdAt)} · ${v.inDur ? v.inDur.toFixed(0) : '?'}ث ← ${v.outDur ? v.outDur.toFixed(0) : '?'}ث${v.contentId && contentOf(v.contentId) ? ' · 🔗 ' + esc(ctitle(contentOf(v.contentId))) : ''}</div></div></div>`).join('')}`;
     return h;
@@ -54,9 +72,19 @@ function analysisHtml() {
     ${V.summary ? `<div class="alert green">📌 ${esc(V.summary)}</div>` : ''}
     ${V.blocks.map((b, k) => `<div class="sub seg ${b.keep ? '' : 'off'}"><div class="line"><label style="margin:0"><input type="checkbox" ${b.keep ? 'checked' : ''} data-chg="vkeep" data-i="${k}" style="width:auto"> ${b.s.toFixed(1)}–${b.e.toFixed(1)}ث</label>${ROLE[b.role][0] ? `<span class="tag ${ROLE[b.role][1]}">${ROLE[b.role][0]}</span>` : ''}</div>
       <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea>
+      <div class="row2"><label>🔍 حركة<select data-chg="vfx" data-i="${k}" data-k="zoom">${[['', 'بدون'], ['punch', 'زوم قوي'], ['slow', 'زوم بطيء']].map(([v, l]) => `<option value="${v}" ${(b.zoom || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>⏩ السرعة<select data-chg="vfx" data-i="${k}" data-k="speed">${[[0.75, 'بطيء ×0.75'], [1, 'عادي'], [1.25, 'سريع ×1.25'], [1.5, 'أسرع ×1.5']].map(([v, l]) => `<option value="${v}" ${bsp(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <label class="chk" style="margin:4px 0"><input type="checkbox" ${b.emph ? 'checked' : ''} data-chg="vemph" data-i="${k}" style="width:auto"> ⭐ أبرز الجملة دي (خط أكبر ولون البراند)</label>
       <div class="line"><button class="btn sm" data-act="vbroll" data-i="${k}">🎞️ ${b.broll ? 'لقطة مساعدة ✔' : 'لقطة مساعدة'}</button>${b.brollHint ? `<span class="muted">اقتراح: ${esc(b.brollHint)}</span>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h2>🎛️ الإضافات</h2>
       ${[['subs', 'ترجمة على الفيديو'], ['logo', 'لوجو البراند'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
+    </div>
+    <div class="card"><h2>✨ مؤثرات بعد التصوير</h2>
+      <div class="row2"><label>🎨 ألوان<select data-chg="vopt" data-k="look">${[['', 'بدون'], ['warm', 'دافئ'], ['vivid', 'زاهي'], ['cinema', 'سينمائي'], ['bw', 'أبيض وأسود']].map(([v, l]) => `<option value="${v}" ${V.opts.look === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>🎬 انتقال بين المقاطع<select data-chg="vopt" data-k="trans">${[['', 'قطع عادي'], ['fade', 'تلاشي سريع'], ['flash', 'فلاش أبيض']].map(([v, l]) => `<option value="${v}" ${V.opts.trans === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      ${[['vignette', 'تعتيم الحواف (فينييت)'], ['bar', 'شريط تقدّم بلون البراند']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
+      <label>🎵 موسيقى خلفية (ملف صوت اختياري)<input type="file" accept="audio/*" data-chg="vmusic">${V.musicName ? `<span class="muted">${esc(V.musicName)}</span>` : ''}</label>
+      ${V.musicName ? `<label>مستوى الموسيقى<input type="range" min="3" max="40" value="${Math.round((V.opts.musicVol || .12) * 100)}" data-chg="vmvol"></label>` : ''}
+      <p class="muted">المؤثرات بتزوّد وقت التصدير شوية.</p>
       <button class="btn primary block" data-act="vRender" style="margin-top:8px">🎞️ اعمل المونتاج</button></div>`;
 }
 
@@ -64,7 +92,11 @@ CHG.vfile = el => { VF = el.files[0] || null; V = null; VOUT = null; S.vidFor = 
 INP.vtext = el => { V.blocks[+el.dataset.i].text = el.value; };
 CHG.vcontent = el => { S.vidFor = el.value; if (V) V.contentId = el.value; };
 CHG.vkeep = el => { V.blocks[+el.dataset.i].keep = el.checked; VOUT = null; rerender(); };
-CHG.vopt = el => { V.opts[el.dataset.k] = el.checked; };
+CHG.vopt = el => { V.opts[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; };
+CHG.vemph = el => { V.blocks[+el.dataset.i].emph = el.checked; VOUT = null; };
+CHG.vfx = el => { const b = V.blocks[+el.dataset.i]; b[el.dataset.k] = el.dataset.k === 'speed' ? +el.value : el.value; VOUT = null; rerender(); };
+CHG.vmusic = async el => { const f = el.files[0]; if (!f) { V.music = null; V.musicName = ''; } else { V.music = new Uint8Array(await f.arrayBuffer()); V.musicName = f.name; } rerender(); };
+CHG.vmvol = el => { V.opts.musicVol = +el.value / 100; };
 
 ACT.vAnalyze = async () => {
   if (!VF) return; const cid = $('#vcontent').value, silD = +$('#vsil').value, res = +$('#vres').value;
@@ -83,7 +115,7 @@ ACT.vAnalyze = async () => {
       });
       tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || '';
     } else if (info.audio) toast('مفيش مفتاح Gemini — هيتعمل قص السكوت بس من غير ترجمة');
-    V = { info, contentId: cid, res, blocks: buildBlocks(info, info.silences, tr), summary, opts: { subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
+    V = { info, contentId: cid, res, blocks: buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
     VOUT = null; S.vidFor = cid;
   }); rerender();
 };
@@ -116,10 +148,12 @@ async function drawOverlay(W, H, st, assets) {
     c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'top'; c.direction = 'rtl'; ls.forEach((l, i) => c.fillText(l, W / 2, y + 25 + i * lh));
   }
   if (st.cue) {
-    const fs = Math.round(W * .062); c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const em = !!st.emph, fs = Math.round(W * (em ? .078 : .062)); c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
     const ls = wrapText(c, st.cue, W * .84), lh = fs * 1.35, bh = ls.length * lh + 36, bw = Math.min(W * .92, Math.max(...ls.map(l => c.measureText(l).width)) + 70), by = H * .72 - bh / 2;
-    c.fillStyle = 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill(); c.fillStyle = v.colors.secondary; rr(c, (W - bw) / 2 + 24, by + bh - 9, bw - 48, 5, 3); c.fill();
-    c.fillStyle = '#fff'; ls.forEach((l, i) => c.fillText(l, W / 2, by + 18 + lh * (i + .5)));
+    c.fillStyle = em ? v.colors.primary : 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill();
+    if (em) { c.strokeStyle = v.colors.secondary; c.lineWidth = 6; rr(c, (W - bw) / 2, by, bw, bh, 26); c.stroke(); }
+    c.fillStyle = v.colors.secondary; rr(c, (W - bw) / 2 + 24, by + bh - 9, bw - 48, 5, 3); c.fill();
+    c.fillStyle = em ? v.colors.secondary : '#fff'; if (em) { c.lineWidth = Math.round(fs * .12); c.strokeStyle = 'rgba(0,0,0,.45)'; ls.forEach((l, i) => c.strokeText(l, W / 2, by + 18 + lh * (i + .5))); } ls.forEach((l, i) => c.fillText(l, W / 2, by + 18 + lh * (i + .5)));
   }
   if (st.logo) {
     try { const lg = await loadImg(brandLogoURL()), lh = Math.round(W * .12), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(W * .04);
@@ -131,8 +165,8 @@ async function drawOverlay(W, H, st, assets) {
 async function buildFrames(W, H, kept, opts, hookText) {
   const assets = {}; let tot = 0; const cues = [], brolls = [];
   for (const b of kept) {
-    const d = b.e - b.s, t0 = tot;
-    if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, x.join(' ')]); t += dd; }); }
+    const d = (b.e - b.s) / bsp(b), t0 = tot;
+    if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, x.join(' '), b.emph]); t += dd; }); }
     if (b.broll) { assets[b.broll] = assets[b.broll] || await loadImg(b.broll); brolls.push([t0, t0 + Math.min(d, 3.2), b.broll]); }
     tot += d;
   }
@@ -141,9 +175,9 @@ async function buildFrames(W, H, kept, opts, hookText) {
   const frames = [], cache = {};
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], z = pts[i + 1], m = (a + z) / 2; if (z - a < 0.02) continue;
-    const cue = (cues.find(x => m >= x[0] && m < x[1]) || [])[2] || '', br = (brolls.find(x => m >= x[0] && m < x[1]) || [])[2] || '', hk = m < hookOn ? hookText : '';
-    const key = [cue, br ? 'b' + Object.keys(assets).indexOf(br) : '', hk].join('|');
-    if (!cache[key]) cache[key] = await drawOverlay(W, H, { cue, broll: br, hook: hk, logo: opts.logo }, assets);
+    const cq = cues.find(x => m >= x[0] && m < x[1]) || [], cue = cq[2] || '', emph = !!cq[3], br = (brolls.find(x => m >= x[0] && m < x[1]) || [])[2] || '', hk = m < hookOn ? hookText : '';
+    const key = [cue, emph ? 'E' : '', br ? 'b' + Object.keys(assets).indexOf(br) : '', hk].join('|');
+    if (!cache[key]) cache[key] = await drawOverlay(W, H, { cue, emph, broll: br, hook: hk, logo: opts.logo }, assets);
     const l = frames[frames.length - 1]; if (l && l.key === key) l.dur += z - a; else frames.push({ key, png: cache[key], dur: z - a });
   }
   return { frames, total: tot };
@@ -155,13 +189,13 @@ ACT.vRender = async () => {
   await work('بجهّز الترجمة والهوية…', async set => {
     await Promise.all([loadFont(brandOf().visual.fontHeading), loadFont(brandOf().visual.fontBody)]);
     const { frames, total } = await buildFrames(W, H, kept, V.opts, c && c.hookText);
-    const blob = await VE.render(VF, { keep: kept.map(b => [b.s, b.e]), width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
+    const blob = await VE.render(VF, { keep: kept.map(b => [b.s, b.e, { zoom: b.zoom || '', speed: bsp(b) }]), fx: { look: V.opts.look, trans: V.opts.trans, vignette: V.opts.vignette, bar: V.opts.bar, barColor: '0x' + (brandOf().visual.colors.secondary || '#FBB92E').replace('#', '') }, music: V.music || null, musicVol: V.opts.musicVol, width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
     if (VOUT) URL.revokeObjectURL(VOUT.url);
     VOUT = { blob, url: URL.createObjectURL(blob), outDur: total };
     const id = api.newId('studio_videos');
     await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total, removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => b.text).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
     if (c) await api.update('studio_content', c.id, { editId: id, status: c.status === 'posted' ? 'posted' : 'edited' });
-    V.videoId = id; toast('✔ المونتاج خلص');
+    V.videoId = id; await saveLocal(id, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`, blob, total); toast('✔ المونتاج خلص وانحفظ 24 ساعة');
   }); rerender();
 };
 ACT.vDownload = () => dl(VOUT.blob, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`);

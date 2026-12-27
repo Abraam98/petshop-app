@@ -31,7 +31,7 @@ async function runResearch(type, focus, auto) {
     prompt: `${brandContext()}\n${learningContext()}\n${memoryContext(type)}\n\n## المهمة\n${RTASK[type](b, focus)}${focus && type !== 'opportunities' ? '\nتركيز إضافي: ' + focus : ''}\n\nرجّع JSON بالشكل ده بالظبط (نفس أسماء الحقول):\n${SCHEMA[type]}`
   });
   const id = api.newId('studio_research');
-  const doc = { type, createdAt: Date.now(), focus: focus || '', result: r.data, sources: r.sources.slice(0, 12), by: S.me.name, auto: !!auto };
+  const doc = { type, createdAt: Date.now(), focus: focus || '', result: r.data, sources: r.sources.slice(0, 12), by: S.me.name, auto: !!auto, noSearch: !!r.noSearch };
   await dbSave('studio_research', id, doc); return { id, ...doc };
 }
 async function runAllResearch(auto) {
@@ -64,11 +64,12 @@ TABS.research = {
       <label>تركيز البحث (اختياري)<input id="rfocus" placeholder="مثال: عروض الشتا للقطط، أكل الكلاب الصغيرة…"></label>
       <div class="chips">${Object.entries(RTYPES).map(([k, t]) => `<button class="chip" data-act="runOne" data-t="${k}">${t.icon} ${t.label}</button>`).join('')}</div>
       <button class="btn primary" data-act="runAll" style="margin-top:6px">⚡ شغّل البحث كله (٥ أنواع)</button>
+      <button class="btn" data-act="compPaste" style="margin-top:6px">🕵️ حلّل صفحة منافس من فيسبوك (الصق/صوّر)</button>
       <p class="muted">${S.cfg.autoResearch ? `البحث الدوري شغال كل ${S.cfg.researchHours || 10} ساعة — آخر مرة ${ago(S.cfg.lastResearchAt)}` : 'فعّل البحث الدوري من الإعدادات.'} · كل نتيجة بتتحفظ وبتتحقن في الأبحاث الجاية عشان ما يتكررش.</p></div>
       <div class="card"><h2>💡 فكرة من عندك</h2><form data-form="addIdea"><label><textarea name="idea" rows="2" placeholder="اكتب فكرتك…"></textarea></label><div class="row2"><button class="btn" type="submit">احفظ فكرتي</button><button class="btn" type="button" data-act="searchIdea">ابحث في فكرتي 🔎</button></div></form>
         ${brandOf().ideasText ? `<details><summary>أفكاري المحفوظة</summary><div class="muted" style="white-space:pre-wrap">${esc(brandOf().ideasText)}</div></details>` : ''}</div>
       <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="rfilter" data-f="all">الكل (${S.research.length})</button>${Object.entries(RTYPES).map(([k, t]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="rfilter" data-f="${k}">${t.icon} ${S.research.filter(r => r.type === k).length}</button>`).join('')}</div>
-      ${list.map(r => `<details class="card"><summary><b>${RTYPES[r.type].icon} ${RTYPES[r.type].label}</b> <span class="muted">· ${fmtDT(r.createdAt)}${r.auto ? ' · تلقائي' : ''}${r.focus ? ' · ' + esc(r.focus) : ''}</span></summary>
+      ${list.map(r => `<details class="card"><summary><b>${RTYPES[r.type].icon} ${RTYPES[r.type].label}</b> <span class="muted">· ${r.noSearch ? '⚠️ من غير بحث جوجل · ' : ''}${fmtDT(r.createdAt)}${r.auto ? ' · تلقائي' : ''}${r.focus ? ' · ' + esc(r.focus) : ''}</span></summary>
         <p>${esc((r.result || {}).summary || '')}</p>${((r.result || {}).patterns || []).length ? `<div class="alert green"><b>أنماط مشتركة:</b> ${(r.result.patterns || []).map(esc).join(' • ')}</div>` : ''}
         ${researchItems(r).map((x, i) => itemHtml(r, x, i)).join('')}
         ${(r.sources || []).length ? `<details><summary>المصادر (${r.sources.length})</summary>${r.sources.map(s => `<div class="muted"><a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(String(s.title).slice(0, 70))}</a></div>`).join('')}</details>` : ''}
@@ -83,4 +84,27 @@ ACT.delResearch = d => confirmSheet('حذف البحث', 'متأكد؟ النت�
 ACT.itemToContent = d => {
   const r = S.research.find(x => x.id === d.r); if (!r) return; const x = researchItems(r)[+d.i] || {};
   window.newContentSheet({ title: itemTitle(x), angle: x.how_to_use || x.angle || x.takeaway || x.brand_example || x.gap_for_us || '', hookIdea: x.example_hook || x.hook || x.example_ar || '', refs: [`${r.id}:${d.i}`] });
+};
+
+/* ---------- تحليل منافس من فيسبوك: لصق بوستات أو صور شاشة (بدل دخول فيسبوك الممنوع على الأدوات) ---------- */
+ACT.compPaste = () => openSheet('🕵️ حلّل صفحة منافس', `<form data-form="compPaste">
+  <p class="muted">فيسبوك بيمنع أي أداة تدخل صفحاته. الحل الأسهل: افتح صفحة المنافس، وانسخ نص آخر بوستات (أو صوّر الشاشة) والصقهم هنا، والـAI يحللهم.</p>
+  <label>اسم الصفحة<input name="name" required></label>
+  <label>رابط الصفحة (اختياري)<input name="url" dir="ltr" placeholder="https://facebook.com/..."></label>
+  <label>نص البوستات (الصق 5–15 بوست، ومعاهم اللايكات والكومنتات والمشاركات لو ظاهرة)<textarea name="posts" rows="6"></textarea></label>
+  <label>أو صور شاشة (لحد 6 صور)<input type="file" name="shots" accept="image/*" multiple></label>
+  <button class="btn primary block" type="submit">حلّل</button>
+  <a class="btn block" style="margin-top:8px;text-align:center" target="_blank" rel="noopener" href="https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=EG&media_type=all" >📢 مكتبة إعلانات ميتا (إعلانات أي صفحة، علنية)</a></form>`);
+FORM.compPaste = async f => {
+  const name = f.name.value.trim(), url = f.url.value.trim(), posts = f.posts.value.trim(), files = [...f.shots.files].slice(0, 6);
+  if (!posts && !files.length) return toast('الصق بوستات أو ارفع صور');
+  closeSheet();
+  await work(`🕵️ بحلّل ${name}…`, async () => {
+    const parts = []; for (const fl of files) { const u = await compressImage(fl, 1280, .8); const [h, d] = u.split(','); parts.push({ inlineData: { mimeType: /:(.*?);/.exec(h)[1], data: d } }); }
+    const r = await GEM.askJSON({ json: true, temperature: 0.4, parts,
+      system: 'أنت محلل منافسين سوشيال ميديا للسوق المصري. حلّل فقط من المادة المقدّمة (نص/صور) ولا تخترع أرقام أو بوستات. لو معلومة مش ظاهرة قل «مش ظاهر». رد JSON فقط.',
+      prompt: `${brandContext()}\nالمنافس: ${name} ${url}\n${posts ? 'بوستات منسوخة:\n' + posts.slice(0, 9000) : 'التحليل من الصور المرفقة.'}\n\nحلّل: بيعملوا إيه، أنواع محتواهم، أنماط الهوك والعناوين عندهم، الفورمات، العروض، نبرة الكتابة، التفاعل الظاهر (أرقام فعلية لو ظاهرة بس)، نقاط القوة والضعف، والفجوة اللي نقدر نستغلها. وكمان قائمة best_posts: أفضل 3 بوستات مع سبب نجاحها.\nرجّع: {"summary":"","patterns":["..."],"competitors":[{"name":"","platform":"fb","what_they_do":"","content_types":[""],"strengths":[""],"weaknesses":[""],"gap_for_us":""}],"best_posts":[{"post":"","why":""}]}` });
+    const id = api.newId('studio_research');
+    await dbSave('studio_research', id, { type: 'competitors', createdAt: Date.now(), focus: name, result: r.data, sources: [], by: S.me.name, auto: false, manual: true });
+  }); toast('✔ اتحفظ في أبحاث المنافسين');
 };

@@ -13,7 +13,7 @@ window.GEM = (() => {
     if (status === 400 && /API key/i.test(m)) return 'مفتاح Gemini مش صح — راجع الإعدادات';
     if (status === 403) return 'المفتاح مش مسموح له بالخدمة دي (' + m.slice(0, 80) + ')';
     if (status === 404) return 'الموديل مش موجود — اختاره من الإعدادات (زرار «اكتشف الموديلات»)';
-    if (status === 429) return 'الحصة المجانية خلصت دلوقتي — جرّب بعد شوية';
+    if (status === 429) return 'Gemini رفض بسبب الحصة (429): ' + (m.replace(/\s+/g, ' ').slice(0, 220) || 'حد الاستخدام') + ' — لو الرسالة بتقول limit: 0 يبقى الموديل ده مفيهوش حصة مجانية لمفتاحك: جرّب موديل تاني من الإعدادات';
     if (status >= 500) return 'سيرفر Gemini مشغول — جرّب تاني';
     return 'خطأ من Gemini: ' + (m.slice(0, 160) || status);
   };
@@ -57,10 +57,15 @@ window.GEM = (() => {
     if (opts.system) body.systemInstruction = { parts: [{ text: opts.system }] };
     if (opts.search) body.tools = [{ google_search: {} }];
     else if (opts.json) body.generationConfig.responseMimeType = 'application/json';
-    const j = await call(opts.model || textModel(), body);
+    let j, noSearch = false;
+    try { j = await call(opts.model || textModel(), body); }
+    catch (e) {   // لو بحث جوجل ملوش حصة مجانية، نكمل من غير بحث (من معرفة الموديل)
+      if (!(opts.search && e.code === 429)) throw e;
+      delete body.tools; noSearch = true; j = await call(opts.model || textModel(), body);
+    }
     const text = textOf(j);
     if (!text) { const r = j.candidates && j.candidates[0] && j.candidates[0].finishReason; throw new GemError(r === 'SAFETY' ? 'Gemini رفض الطلب لأسباب أمان — عدّل الصياغة' : 'مفيش رد من Gemini', 'empty'); }
-    return { text, sources: sourcesOf(j) };
+    return { text, sources: sourcesOf(j), noSearch };
   }
 
   /* يرجّع كائن JSON. لو الرد مش JSON سليم، بنطلب من الموديل يصلّحه من غير بحث. */
@@ -71,7 +76,7 @@ window.GEM = (() => {
       data = parseJSON(fix.text);
     }
     if (data == null) throw new GemError('الرد جه بصيغة مش مفهومة — جرّب تاني', 'json');
-    return { data, sources: r.sources, text: r.text };
+    return { data, sources: r.sources, text: r.text, noSearch: r.noSearch };
   }
 
   /* توليد صورة. refs: [{mime,data(base64)}] */

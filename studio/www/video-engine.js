@@ -69,16 +69,35 @@ window.VE = (() => {
     for (let i = 0; i < frames.length; i++) { await ff.writeFile(`ov${i}.png`, frames[i].png); list += `file ov${i}.png\nduration ${Math.max(0.04, frames[i].dur).toFixed(3)}\n`; }
     list += `file ov${frames.length - 1}.png\n`;
     await ff.writeFile('list.txt', list);
-    const n = keep.length; let fc = '';
-    keep.forEach(([s, e], i) => {
-      fc += `[0:v]trim=start=${s.toFixed(3)}:end=${e.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30[v${i}];`;
-      if (hasAudio) fc += `[0:a]atrim=start=${s.toFixed(3)}:end=${e.toFixed(3)},asetpts=PTS-STARTPTS,aresample=44100[a${i}];`;
+    const n = keep.length; let fc = ''; const W = width, H = height, fx = plan.fx || {};
+    const LOOKS = { warm: 'eq=saturation=1.15:contrast=1.05,colorbalance=rs=.06:bs=-.06', vivid: 'eq=saturation=1.4:contrast=1.08', cinema: 'eq=contrast=1.12:saturation=.88,colorbalance=bs=.07:rh=.05', bw: 'hue=s=0,eq=contrast=1.12' };
+    let total = 0;
+    keep.forEach(([s, e, o], i) => {
+      o = o || {}; const sp = o.speed || 1, d = (e - s) / sp; total += d;
+      let v = `[0:v]trim=start=${s.toFixed(3)}:end=${e.toFixed(3)},setpts=(PTS-STARTPTS)/${sp},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30`;
+      if (o.zoom === 'punch') v += `,scale=${Math.round(W * 1.14 / 2) * 2}:${Math.round(H * 1.14 / 2) * 2},crop=${W}:${H}`;
+      else if (o.zoom === 'slow') v += `,scale=w='${W}*(1+0.12*t/${d.toFixed(3)})':h='${H}*(1+0.12*t/${d.toFixed(3)})':eval=frame,crop=${W}:${H}`;
+      if (fx.trans === 'fade') v += `,fade=t=in:st=0:d=0.14,fade=t=out:st=${Math.max(0, d - 0.14).toFixed(3)}:d=0.14`;
+      else if (fx.trans === 'flash') v += `,fade=t=in:st=0:d=0.16:color=white`;
+      fc += v + `,setsar=1[v${i}];`;
+      if (hasAudio) fc += `[0:a]atrim=start=${s.toFixed(3)}:end=${e.toFixed(3)},asetpts=PTS-STARTPTS${sp !== 1 ? ',atempo=' + sp : ''},aresample=44100[a${i}];`;
     });
-    fc += keep.map((_, i) => `[v${i}]` + (hasAudio ? `[a${i}]` : '')).join('') + `concat=n=${n}:v=1:a=${hasAudio ? 1 : 0}[vc]` + (hasAudio ? '[ac];' : ';');
-    if (hasAudio) fc += `[ac]highpass=f=70,${plan.loudnorm === false ? 'anull' : 'loudnorm=I=-16:TP=-1.5:LRA=11'}[aout];`;
-    fc += `[1:v]fps=30,format=rgba[ov];[vc][ov]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]`;
-    const args = ['-y', '-i', name, '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-filter_complex', fc, '-map', '[vout]'];
-    if (hasAudio) args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '128k');
+    fc += keep.map((_, i) => `[v${i}]` + (hasAudio ? `[a${i}]` : '')).join('') + `concat=n=${n}:v=1:a=${hasAudio ? 1 : 0}[vc0]` + (hasAudio ? '[ac];' : ';');
+    const vf = []; if (LOOKS[fx.look]) vf.push(LOOKS[fx.look]); if (fx.vignette) vf.push('vignette=PI/5');
+    fc += `[vc0]${vf.length ? vf.join(',') : 'null'}[vc];`;
+    if (hasAudio) fc += `[ac]highpass=f=70,${plan.loudnorm === false ? 'anull' : 'loudnorm=I=-16:TP=-1.5:LRA=11'}[aout0];`;
+    let ovIn = '[vc]';
+    if (fx.bar) { fc += `color=c=${fx.barColor || '0xFBB92E'}:s=${W}x14:d=${total.toFixed(2)},format=rgba[bar];[vc][bar]overlay=x='-w+w*t/${total.toFixed(3)}':y=${H - 14}:shortest=1[vb];`; ovIn = '[vb]'; }
+    fc += `[1:v]fps=30,format=rgba[ov];${ovIn}[ov]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]`;
+    if (plan.music) {
+      await ff.writeFile('music.bin', plan.music); const vol = plan.musicVol ?? 0.12;
+      if (hasAudio) fc += `;[2:a]volume=${vol},aresample=44100[mu];[aout0][mu]amix=inputs=2:duration=first:normalize=0[aout]`; else fc += `;[2:a]volume=${vol * 2},aresample=44100,atrim=0:${total.toFixed(2)}[aout]`;
+    } else if (hasAudio) fc += `;[aout0]anull[aout]`;
+    const hasA = hasAudio || !!plan.music;
+    const args = ['-y', '-i', name, '-f', 'concat', '-safe', '0', '-i', 'list.txt'];
+    if (plan.music) args.push('-stream_loop', '-1', '-i', 'music.bin');
+    args.push('-filter_complex', fc, '-map', '[vout]');
+    if (hasA) args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '128k');
     args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '27', '-movflags', '+faststart', '-shortest', 'out.mp4');
     progressCb = onProgress; logs = [];
     onStatus && onStatus('بعمل المونتاج… (ممكن ياخد وقت حسب طول الفيديو)');
