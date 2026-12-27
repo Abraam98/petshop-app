@@ -5,9 +5,9 @@ let V = null;    // حالة التحليل
 let VOUT = null; // { url, blob, outDur }
 
 const parseT = t => { if (typeof t === 'number') return t; const m = String(t || '').split(':').map(Number); return m.some(isNaN) ? 0 : m.reduce((a, x) => a * 60 + x, 0); };
-const ROLE = { hook: ['🪝 هوك', 'amber'], key: ['⭐ جملة مهمة', 'green'], filler: ['حشو', 'red'], repeat: ['تكرار', 'red'], normal: ['', ''] };
+const ROLE = { hook: ['🪝 هوك', 'amber'], key: ['⭐ جملة مهمة', 'green'], filler: ['حشو', 'red'], repeat: ['إعادة/غلطة', 'red'], offscript: ['خارج السكريبت', 'red'], normal: ['', ''] };
 
-function buildBlocks(info, silences, tr) {
+function buildSilenceBlocks(info, silences, tr) {
   const pad = 0.12, D = info.duration; let iv = [], cur = 0;
   silences.forEach(s => { const e = Math.min(D, s.start + pad); if (e - cur > 0.3) iv.push([Math.max(0, cur - pad * 0), e]); cur = Math.max(cur, s.end - pad); });
   if (D - cur > 0.3) iv.push([cur, D]);
@@ -28,6 +28,31 @@ function buildBlocks(info, silences, tr) {
   return blocks;
 }
 
+const BAD_ROLES = ['filler', 'repeat', 'offscript'];
+/* وحدات المونتاج = جمل المفرَّغ (مش مجرد فواصل سكوت)، عشان تقدر تشيل جملة غلط أو إعادة */
+function buildBlocks(info, silences, tr) {
+  if (!tr.length) return buildSilenceBlocks(info, silences, tr);
+  const D = info.duration, pad = 0.12, sp = []; let cur = 0;
+  silences.forEach(x => { if (x.start - cur > 0.15) sp.push([cur, x.start]); cur = Math.max(cur, x.end); }); if (D - cur > 0.15) sp.push([cur, D]);
+  const near = (t, k) => { let best = null, bd = 1e9; sp.forEach(iv => { const d = Math.abs(iv[k] - t); if (d < bd) { bd = d; best = iv[k]; } }); return bd <= 0.5 ? best : null; };
+  const list = tr.filter(t => (t.text || '').trim() && t.end > t.start).sort((a, b) => a.start - b.start); let prevE = 0;
+  const blocks = list.map((t, i) => {
+    let s = near(t.start, 0); s = (s == null ? t.start : s) - 0.05; let e = near(t.end, 1); e = (e == null ? t.end : e) + 0.08;
+    s = Math.max(0, prevE, s); e = Math.min(D, e); if (e - s < 0.2) e = Math.min(D, s + 0.2); prevE = e;
+    const role = ['hook', 'key', 'filler', 'repeat', 'offscript'].includes(t.role) ? t.role : 'normal';
+    return { id: i, s, e, text: String(t.text).trim(), role, emph: role === 'key' || role === 'hook', broll: null, brollHint: t.broll || '', keep: !BAD_ROLES.includes(role) };
+  });
+  return blocks;
+}
+/* الجملة الواحدة بتتقسم عند أي سكوت طويل جواها، فيتشال السكوت برضه */
+function rangesOf(b) {
+  const out = []; let cur = b.s;
+  ((V && V.info.silences) || []).filter(x => x.end > b.s && x.start < b.e).forEach(x => { const e = x.start + 0.12; if (e - cur >= 0.25) out.push([cur, Math.min(e, b.e)]); cur = Math.max(cur, x.end - 0.12); });
+  if (b.e - cur >= 0.25 || !out.length) out.push([Math.min(cur, b.e - 0.1), b.e]);
+  return out;
+}
+const rlen = b => sum(rangesOf(b).map(([s, e]) => e - s));
+
 /* ---------- حفظ الفيديوهات الجاهزة في المتصفح 24 ساعة عشان تقدر تنزّلها تاني ---------- */
 const KEEP_MS = 24 * 3600 * 1000; let VSAVED = null;
 const idb = () => new Promise((res, rej) => { const q = indexedDB.open('studio-videos', 1); q.onupgradeneeded = () => q.result.createObjectStore('v', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
@@ -42,7 +67,7 @@ const saveLocal = (id, name, blob, outDur) => idbDo('readwrite', st => st.put({ 
 ACT.vsDl = d => { const v = (VSAVED || []).find(x => x.id === d.id); if (v) dl(v.blob, v.name); };
 ACT.vsDel = async d => { await idbDo('readwrite', st => st.delete(d.id)); await loadSaved(); };
 const bsp = b => +(b.speed || 1);
-const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => (b.e - b.s) / bsp(b))) : 0;
+const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => rlen(b) / bsp(b))) : 0;
 
 TABS.video = {
   render() {
@@ -50,6 +75,7 @@ TABS.video = {
     let h = `<div class="card"><h2>🎬 مونتاج تلقائي</h2>
       <label>مربوط بمحتوى (اختياري — بيساعد الـAI يفهم الكلام ويحسّن الربط في التعلم)<select id="vcontent" data-chg="vcontent"><option value="">— بدون —</option>${cs.map(c => `<option value="${c.id}" ${c.id === pre ? 'selected' : ''}>${esc(ctitle(c))}</option>`).join('')}</select></label>
       <label>الفيديو اللي صورته<input type="file" id="vfile" accept="video/*" data-chg="vfile">${VF ? `<span class="muted">📄 ${esc(VF.name)} (${(VF.size / 1048576).toFixed(1)}MB)</span>` : ''}</label>
+      <label>📜 السكريبت اللي هتقوله (اختياري — بيساعد يشيل الغلطات والإعادات وأي كلام خارجه)<textarea id="vscript" rows="4" placeholder="الصق السكريبت هنا، أو اتركه فاضي وهياخده من المحتوى المربوط"></textarea></label>
       <div class="row2"><label>حساسية السكوت<select id="vsil"><option value="0.45">عادي (0.45ث)</option><option value="0.3">حاسم (0.3ث)</option><option value="0.8">خفيف (0.8ث)</option></select></label>
       <label>جودة التصدير<select id="vres"><option value="720">720 (أفضل)</option><option value="540">540 (أسرع)</option></select></label></div>
       <button class="btn primary block" data-act="vAnalyze" ${VF ? '' : 'disabled'}>🔍 حلّل الفيديو</button>
@@ -106,13 +132,13 @@ ACT.vAnalyze = async () => {
     let tr = [], summary = '';
     if (info.audio && GEM.hasKey()) {
       set('✍️ Gemini بيحوّل الكلام لنص…');
-      const c = cid && contentOf(cid), vocab = S.products.slice(0, 40).map(p => p.name).join('، ');
+      const c = cid && contentOf(cid), scriptTxt = (($('#vscript') || {}).value || '').trim() || (c && c.script ? (c.script.scenes || []).map(x => x.voice).join('\n') : ''), vocab = S.products.slice(0, 40).map(p => p.name).join('، ');
       let r = null;
       try { r = await GEM.askJSON({
         json: true, temperature: 0.2,
         parts: [{ inlineData: { mimeType: 'audio/mp3', data: GEM.b64(info.audio) } }],
         system: 'أنت مفرّغ صوت محترف للهجة المصرية. اكتب الكلام كما قيل بالعامية المصرية بحروف عربية سليمة وبعلامات ترقيم، من غير تغيير المعنى. التوقيتات بالثواني من بداية الملف بدقة.',
-        prompt: `فرّغ الكلام في الملف الصوتي ده لجمل قصيرة مع توقيت بداية ونهاية كل جملة (بالثواني، أرقام عشرية). حدّد لكل جملة role: hook (الجملة الافتتاحية الجاذبة) أو key (جملة مهمة فيها الفايدة أو العرض) أو filler (حشو ونحنحة وتردد مثل إيه/يعني/آآ) أو repeat (تكرار لجملة اتقالت قبل كده أو محاولة فاشلة قبل إعادة الجملة) أو normal. لو الجملة محتاجة لقطة مساعدة تشرح الكلام (منتج، حيوان، حركة) اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}${c.script ? '\nالسكريبت المخطّط (للمقارنة فقط): ' + ((c.script.scenes || []).map(s => s.voice).join(' ')).slice(0, 1500) : ''}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
+        prompt: `فرّغ الكلام في الملف الصوتي ده جملة جملة (كل جملة كاملة المعنى، بدون دمج جملتين)، مع start وend بالثواني (أرقام عشرية دقيقة من بداية الملف). اكتب كل شيء قيل بما فيه الغلطات والإعادات.\nحدّد لكل جملة role واحد:\n- hook: الجملة الافتتحية الجاذبة (النسخة النهائية منها).\n- key: جملة مهمة فيها فايدة أو عرض أو سعر أو CTA.\n- repeat: غلطة أو محاولة قبل إعادة، أي جملة/عبارة اتقالت ثم اتقالت تاني بعدها (حتى بصياغة مشابهة) أو بعد كلمات مثل «استنى» و«تاني» و«لا مش كده»؛ علّم المحاولة الأقدم repeat واترك الأخيرة (الصحيحة).\n- filler: حشو أو تردد أو نحنحة أو «استنى/ثانية/آآ» لوحدها.\n- offscript: كلام مش من السكريبت (تعليقات للكاميرا، كلام جانبي) لو فيه سكريبت.\n- normal: غير كده.\nلو الجملة محتاجة لقطة مساعدة تشرح الكلام اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}` : ''}${scriptTxt ? `\n\nالسكريبت المكتوب (المرجع لما المفروض يتقال):\n${scriptTxt.slice(0, 3000)}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
       });
       } catch (e) { toast('تعذّر تفريغ الكلام (' + e.message + ') — كملت بقص السكوت بس، تقدر تكتب الترجمة بإيدك'); }
       if (r) { tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || ''; }
@@ -152,7 +178,7 @@ async function drawOverlay(W, H, st, assets) {
   if (st.cue) {
     const em = !!st.emph, fs = Math.round(W * (em ? .078 : .062)); c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
     const ls = wrapText(c, st.cue, W * .84), lh = fs * 1.35, bh = ls.length * lh + 36, bw = Math.min(W * .92, Math.max(...ls.map(l => c.measureText(l).width)) + 70), by = H * .72 - bh / 2;
-    c.fillStyle = em ? v.colors.primary : 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill();
+    c.fillStyle = em ? '#0E2A33' : 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill();
     if (em) { c.strokeStyle = v.colors.secondary; c.lineWidth = 6; rr(c, (W - bw) / 2, by, bw, bh, 26); c.stroke(); }
     c.fillStyle = v.colors.secondary; rr(c, (W - bw) / 2 + 24, by + bh - 9, bw - 48, 5, 3); c.fill();
     c.fillStyle = em ? v.colors.secondary : '#fff'; if (em) { c.lineWidth = Math.round(fs * .12); c.strokeStyle = 'rgba(0,0,0,.45)'; ls.forEach((l, i) => c.strokeText(l, W / 2, by + 18 + lh * (i + .5))); } ls.forEach((l, i) => c.fillText(l, W / 2, by + 18 + lh * (i + .5)));
@@ -167,7 +193,7 @@ async function drawOverlay(W, H, st, assets) {
 async function buildFrames(W, H, kept, opts, hookText) {
   const assets = {}; let tot = 0; const cues = [], brolls = [];
   for (const b of kept) {
-    const d = (b.e - b.s) / bsp(b), t0 = tot;
+    const d = rlen(b) / bsp(b), t0 = tot;
     if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, x.join(' '), b.emph]); t += dd; }); }
     if (b.broll) { assets[b.broll] = assets[b.broll] || await loadImg(b.broll); brolls.push([t0, t0 + Math.min(d, 3.2), b.broll]); }
     tot += d;
@@ -191,7 +217,7 @@ ACT.vRender = async () => {
   await work('بجهّز الترجمة والهوية…', async set => {
     await Promise.all([loadFont(brandOf().visual.fontHeading), loadFont(brandOf().visual.fontBody)]);
     const { frames, total } = await buildFrames(W, H, kept, V.opts, c && c.hookText);
-    const blob = await VE.render(VF, { keep: kept.map(b => [b.s, b.e, { zoom: b.zoom || '', speed: bsp(b) }]), fx: { look: V.opts.look, trans: V.opts.trans, vignette: V.opts.vignette, bar: V.opts.bar, barColor: '0x' + (brandOf().visual.colors.secondary || '#FBB92E').replace('#', '') }, music: V.music || null, musicVol: V.opts.musicVol, width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
+    const blob = await VE.render(VF, { keep: kept.flatMap(b => rangesOf(b).map(([s, e], k) => [s, e, { zoom: b.zoom || '', speed: bsp(b), first: k === 0 }])), fx: { look: V.opts.look, trans: V.opts.trans, vignette: V.opts.vignette, bar: V.opts.bar, barColor: '0x' + (brandOf().visual.colors.secondary || '#FBB92E').replace('#', '') }, music: V.music || null, musicVol: V.opts.musicVol, width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
     if (VOUT) URL.revokeObjectURL(VOUT.url);
     VOUT = { blob, url: URL.createObjectURL(blob), outDur: total };
     const id = api.newId('studio_videos');

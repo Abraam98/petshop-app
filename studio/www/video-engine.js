@@ -77,7 +77,8 @@ window.VE = (() => {
       let v = `[0:v]trim=start=${s.toFixed(3)}:end=${e.toFixed(3)},setpts=(PTS-STARTPTS)/${sp},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=30`;
       if (o.zoom === 'punch') v += `,scale=${Math.round(W * 1.14 / 2) * 2}:${Math.round(H * 1.14 / 2) * 2},crop=${W}:${H}`;
       else if (o.zoom === 'slow') v += `,scale=w='${W}*(1+0.12*t/${d.toFixed(3)})':h='${H}*(1+0.12*t/${d.toFixed(3)})':eval=frame,crop=${W}:${H}`;
-      if (fx.trans === 'fade') v += `,fade=t=in:st=0:d=0.14,fade=t=out:st=${Math.max(0, d - 0.14).toFixed(3)}:d=0.14`;
+      const tr1 = o.first !== false;
+      if (!tr1) { /* لا انتقال داخل الجملة */ } else if (fx.trans === 'fade') v += `,fade=t=in:st=0:d=0.14,fade=t=out:st=${Math.max(0, d - 0.14).toFixed(3)}:d=0.14`;
       else if (fx.trans === 'flash') v += `,fade=t=in:st=0:d=0.16:color=white`;
       fc += v + `,setsar=1[v${i}];`;
       if (hasAudio) fc += `[0:a]atrim=start=${s.toFixed(3)}:end=${e.toFixed(3)},asetpts=PTS-STARTPTS${sp !== 1 ? ',atempo=' + sp : ''},aresample=44100[a${i}];`;
