@@ -22,7 +22,7 @@ function buildSilenceBlocks(info, silences, tr) {
   blocks.forEach(b => {
     const r = b.roles, bad = r.length && r.every(x => x === 'filler' || r.includes('repeat') && x === 'repeat');
     b.emph = false; b.role = r.includes('hook') ? 'hook' : r.includes('key') ? 'key' : bad ? (r.includes('repeat') ? 'repeat' : 'filler') : 'normal';
-    b.emph = b.role === 'key' || b.role === 'hook';
+    b.emph = b.role === 'key';
     if (bad) b.keep = false; if (!b.text && b.e - b.s < 0.8 && tr.length) b.keep = false;   // نقطة صوت/ضجيج
   });
   return blocks;
@@ -40,7 +40,7 @@ function buildBlocks(info, silences, tr) {
     let s = near(t.start, 0); s = (s == null ? t.start : s) - 0.05; let e = near(t.end, 1); e = (e == null ? t.end : e) + 0.08;
     s = Math.max(0, prevE, s); e = Math.min(D, e); if (e - s < 0.2) e = Math.min(D, s + 0.2); prevE = e;
     const role = ['hook', 'key', 'filler', 'repeat', 'offscript'].includes(t.role) ? t.role : 'normal';
-    return { id: i, s, e, text: String(t.text).trim(), role, emph: role === 'key' || role === 'hook', broll: null, brollHint: t.broll || '', keep: !BAD_ROLES.includes(role) };
+    return { id: i, s, e, text: String(t.text).trim(), role, emph: role === 'key', broll: null, brollHint: t.broll || '', keep: !BAD_ROLES.includes(role) };
   });
   return blocks;
 }
@@ -97,9 +97,9 @@ function analysisHtml() {
     <div class="stats"><div class="stat"><small>الأصلي</small><b>${i.duration.toFixed(1)}ث</b></div><div class="stat"><small>بعد الحذف</small><b>${kd.toFixed(1)}ث</b></div><div class="stat"><small>اتشال</small><b>${Math.max(0, i.duration - kd).toFixed(1)}ث</b></div></div>
     ${V.summary ? `<div class="alert green">📌 ${esc(V.summary)}</div>` : ''}
     ${V.blocks.map((b, k) => `<div class="sub seg ${b.keep ? '' : 'off'}"><div class="line"><label style="margin:0"><input type="checkbox" ${b.keep ? 'checked' : ''} data-chg="vkeep" data-i="${k}" style="width:auto"> ${b.s.toFixed(1)}–${b.e.toFixed(1)}ث</label>${ROLE[b.role][0] ? `<span class="tag ${ROLE[b.role][1]}">${ROLE[b.role][0]}</span>` : ''}</div>
-      <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea>
+      <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea><div class="muted">💡 حط نجمة حوالين الكلمة المهمة *كده* عشان تتلوّن</div>
       <div class="row2"><label>🔍 حركة<select data-chg="vfx" data-i="${k}" data-k="zoom">${[['', 'بدون'], ['punch', 'زوم قوي'], ['slow', 'زوم بطيء']].map(([v, l]) => `<option value="${v}" ${(b.zoom || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>⏩ السرعة<select data-chg="vfx" data-i="${k}" data-k="speed">${[[0.75, 'بطيء ×0.75'], [1, 'عادي'], [1.25, 'سريع ×1.25'], [1.5, 'أسرع ×1.5']].map(([v, l]) => `<option value="${v}" ${bsp(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
-      <label class="chk" style="margin:4px 0"><input type="checkbox" ${b.emph ? 'checked' : ''} data-chg="vemph" data-i="${k}" style="width:auto"> ⭐ أبرز الجملة دي (خط أكبر ولون البراند)</label>
+      <label class="chk" style="margin:4px 0"><input type="checkbox" ${b.emph ? 'checked' : ''} data-chg="vemph" data-i="${k}" style="width:auto"> ⭐ لوّن الجملة كلها بلون البراند</label>
       <div class="line"><button class="btn sm" data-act="vbroll" data-i="${k}">🎞️ ${b.broll ? 'لقطة مساعدة ✔' : 'لقطة مساعدة'}</button>${b.brollHint ? `<span class="muted">اقتراح: ${esc(b.brollHint)}</span>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h2>🎛️ الإضافات</h2>
       ${[['subs', 'ترجمة على الفيديو'], ['logo', 'لوجو البراند'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
@@ -138,7 +138,7 @@ ACT.vAnalyze = async () => {
         json: true, temperature: 0.2,
         parts: [{ inlineData: { mimeType: 'audio/mp3', data: GEM.b64(info.audio) } }],
         system: 'أنت مفرّغ صوت محترف للهجة المصرية. اكتب الكلام كما قيل بالعامية المصرية بحروف عربية سليمة وبعلامات ترقيم، من غير تغيير المعنى. التوقيتات بالثواني من بداية الملف بدقة.',
-        prompt: `فرّغ الكلام في الملف الصوتي ده جملة جملة (كل جملة كاملة المعنى، بدون دمج جملتين)، مع start وend بالثواني (أرقام عشرية دقيقة من بداية الملف). اكتب كل شيء قيل بما فيه الغلطات والإعادات.\nحدّد لكل جملة role واحد:\n- hook: الجملة الافتتحية الجاذبة (النسخة النهائية منها).\n- key: جملة مهمة فيها فايدة أو عرض أو سعر أو CTA.\n- repeat: غلطة أو محاولة قبل إعادة، أي جملة/عبارة اتقالت ثم اتقالت تاني بعدها (حتى بصياغة مشابهة) أو بعد كلمات مثل «استنى» و«تاني» و«لا مش كده»؛ علّم المحاولة الأقدم repeat واترك الأخيرة (الصحيحة).\n- filler: حشو أو تردد أو نحنحة أو «استنى/ثانية/آآ» لوحدها.\n- offscript: كلام مش من السكريبت (تعليقات للكاميرا، كلام جانبي) لو فيه سكريبت.\n- normal: غير كده.\nلو الجملة محتاجة لقطة مساعدة تشرح الكلام اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}` : ''}${scriptTxt ? `\n\nالسكريبت المكتوب (المرجع لما المفروض يتقال):\n${scriptTxt.slice(0, 3000)}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
+        prompt: `فرّغ الكلام في الملف الصوتي ده جملة جملة (كل جملة كاملة المعنى، بدون دمج جملتين)، مع start وend بالثواني (أرقام عشرية دقيقة من بداية الملف). اكتب كل شيء قيل بما فيه الغلطات والإعادات. في حقل text ضع الكلمة أو الكلمتين الأهم في كل جملة بين نجمتين هكذا *كلمة* (واحدة أو اتنين بالكتير في الجملة، وللجمل المهمة فقط الكلمات اللي تستحق انتباه).\nحدّد لكل جملة role واحد:\n- hook: الجملة الافتتحية الجاذبة (النسخة النهائية منها).\n- key: جملة مهمة فيها فايدة أو عرض أو سعر أو CTA.\n- repeat: غلطة أو محاولة قبل إعادة، أي جملة/عبارة اتقالت ثم اتقالت تاني بعدها (حتى بصياغة مشابهة) أو بعد كلمات مثل «استنى» و«تاني» و«لا مش كده»؛ علّم المحاولة الأقدم repeat واترك الأخيرة (الصحيحة).\n- filler: حشو أو تردد أو نحنحة أو «استنى/ثانية/آآ» لوحدها.\n- offscript: كلام مش من السكريبت (تعليقات للكاميرا، كلام جانبي) لو فيه سكريبت.\n- normal: غير كده.\nلو الجملة محتاجة لقطة مساعدة تشرح الكلام اكتب وصفها في broll بالمصري.\nالبراند: ${brandOf().name}. أسماء منتجات ممكن تظهر: ${vocab}.${c ? `\nالموضوع: ${c.title}` : ''}${scriptTxt ? `\n\nالسكريبت المكتوب (المرجع لما المفروض يتقال):\n${scriptTxt.slice(0, 3000)}` : ''}\nرجّع JSON: {"summary":"ملخص في جملة","segments":[{"start":0,"end":2.5,"text":"","role":"normal","broll":""}]}`
       });
       } catch (e) { toast('تعذّر تفريغ الكلام (' + e.message + ') — كملت بقص السكوت بس، تقدر تكتب الترجمة بإيدك'); }
       if (r) { tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || ''; }
@@ -166,7 +166,11 @@ ACT.vbClear = () => setBroll(null);
 ACT.vbAI = () => { const p = $('#vbp').value.trim(); if (!p) return toast('اكتب وصف اللقطة'); return work('🤖 بولّد اللقطة…', async () => { const u = await aiBackground(p + '. vertical composition, realistic photo style.', ''); setBroll(u); }); };
 
 /* ---------- طبقة الترجمة والهوية ---------- */
-function chunkText(text, n = 5) { const w = String(text || '').split(/\s+/).filter(Boolean), out = []; for (let i = 0; i < w.length; i += n) out.push(w.slice(i, i + n)); return out; }
+/* النص ممكن فيه *كلمة مهمة* بنجمتين — بتتحوّل لكلمات مع علامة تلوين */
+function tokens(text) { const out = []; let hl = false; String(text || '').split('*').forEach((part, i) => { if (i) hl = !hl; part.split(/\s+/).filter(Boolean).forEach(w => out.push({ w, hl })); }); return out; }
+const tokStr = a => { let s = '', h = false; a.forEach((t, i) => { if (t.hl !== h) { s += '*'; h = t.hl; } s += (i ? ' ' : '') + t.w; }); return s + (h ? '*' : ''); };
+function chunkText(text, n = 5) { const w = tokens(text), out = []; for (let i = 0; i < w.length; i += n) out.push(w.slice(i, i + n)); return out; }
+const plain = t => String(t || '').replace(/\*/g, '');
 async function drawOverlay(W, H, st, assets) {
   const b = brandOf(), v = b.visual, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
   if (st.broll) { coverDraw(c, assets[st.broll], 0, 0, W, H); const g = c.createLinearGradient(0, H * .6, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
@@ -176,12 +180,21 @@ async function drawOverlay(W, H, st, assets) {
     c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'top'; c.direction = 'rtl'; ls.forEach((l, i) => c.fillText(l, W / 2, y + 25 + i * lh));
   }
   if (st.cue) {
-    const em = !!st.emph, fs = Math.round(W * (em ? .078 : .062)); c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    const ls = wrapText(c, st.cue, W * .84), lh = fs * 1.35, bh = ls.length * lh + 36, bw = Math.min(W * .92, Math.max(...ls.map(l => c.measureText(l).width)) + 70), by = H * .72 - bh / 2;
-    c.fillStyle = em ? '#0E2A33' : 'rgba(10,25,30,.72)'; rr(c, (W - bw) / 2, by, bw, bh, 26); c.fill();
-    if (em) { c.strokeStyle = v.colors.secondary; c.lineWidth = 6; rr(c, (W - bw) / 2, by, bw, bh, 26); c.stroke(); }
-    c.fillStyle = v.colors.secondary; rr(c, (W - bw) / 2 + 24, by + bh - 9, bw - 48, 5, 3); c.fill();
-    c.fillStyle = em ? v.colors.secondary : '#fff'; if (em) { c.lineWidth = Math.round(fs * .12); c.strokeStyle = 'rgba(0,0,0,.45)'; ls.forEach((l, i) => c.strokeText(l, W / 2, by + 18 + lh * (i + .5))); } ls.forEach((l, i) => c.fillText(l, W / 2, by + 18 + lh * (i + .5)));
+    const em = !!st.emph, fs = Math.round(W * (em ? .082 : .074)), toks = tokens(st.cue), maxW = W * .86, sp = fs * .28, lh = fs * 1.3;
+    c.font = `900 ${fs}px "${v.fontBody}"`; c.direction = 'rtl'; c.textBaseline = 'middle';
+    toks.forEach(t => { t.mw = c.measureText(t.w).width; });
+    const lines = []; let cur = [], cw = 0;
+    toks.forEach(t => { const nw = cw + (cur.length ? sp : 0) + t.mw; if (nw > maxW && cur.length) { lines.push({ t: cur, w: cw }); cur = [t]; cw = t.mw; } else { cur.push(t); cw = nw; } });
+    if (cur.length) lines.push({ t: cur, w: cw });
+    const y0 = H * .72 - (lines.length * lh) / 2;
+    c.lineJoin = 'round'; c.textAlign = 'left';
+    lines.forEach((ln, li) => {
+      let x = W / 2 + ln.w / 2; const y = y0 + lh * (li + .5);
+      ln.t.forEach(t => {
+        x -= t.mw; c.lineWidth = fs * .2; c.strokeStyle = '#000'; c.strokeText(t.w, x, y);
+        c.fillStyle = (em || t.hl) ? v.colors.secondary : '#fff'; c.fillText(t.w, x, y); x -= sp;
+      });
+    });
   }
   if (st.logo) {
     try { const lg = await loadImg(brandLogoURL()), lh = Math.round(W * .12), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(W * .04);
@@ -194,7 +207,7 @@ async function buildFrames(W, H, kept, opts, hookText) {
   const assets = {}; let tot = 0; const cues = [], brolls = [];
   for (const b of kept) {
     const d = rlen(b) / bsp(b), t0 = tot;
-    if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, x.join(' '), b.emph]); t += dd; }); }
+    if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, tokStr(x), b.emph]); t += dd; }); }
     if (b.broll) { assets[b.broll] = assets[b.broll] || await loadImg(b.broll); brolls.push([t0, t0 + Math.min(d, 3.2), b.broll]); }
     tot += d;
   }
@@ -221,7 +234,7 @@ ACT.vRender = async () => {
     if (VOUT) URL.revokeObjectURL(VOUT.url);
     VOUT = { blob, url: URL.createObjectURL(blob), outDur: total };
     const id = api.newId('studio_videos');
-    await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total, removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => b.text).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
+    await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total, removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => plain(b.text)).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
     if (c) await api.update('studio_content', c.id, { editId: id, status: c.status === 'posted' ? 'posted' : 'edited' });
     V.videoId = id; await saveLocal(id, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`, blob, total); toast('✔ المونتاج خلص وانحفظ 24 ساعة');
   }); rerender();
