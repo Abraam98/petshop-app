@@ -67,9 +67,11 @@ const saveLocal = (id, name, blob, outDur) => idbDo('readwrite', st => st.put({ 
 ACT.vsDl = d => { const v = (VSAVED || []).find(x => x.id === d.id); if (v) dl(v.blob, v.name); };
 ACT.vsDel = async d => { await idbDo('readwrite', st => st.delete(d.id)); await loadSaved(); };
 const bsp = b => +(b.speed || 1);
-const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => rlen(b) / bsp(b))) : 0;
+const bfz = b => +(b.freeze || 0);
+const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => rlen(b) / bsp(b) + bfz(b))) : 0;
 
 TABS.video = {
+  after() { if (window.fxAfterPaint) fxAfterPaint(); },
   render() {
     const cs = [...S.content].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), pre = S.vidFor || (V && V.contentId) || '';
     let h = `<div class="card"><h2>🎬 مونتاج تلقائي</h2>
@@ -83,7 +85,7 @@ TABS.video = {
     if (V) h += analysisHtml();
     if (VOUT) h += `<div class="card"><h2>✅ الفيديو جاهز</h2><video src="${VOUT.url}" controls playsinline style="width:100%;border-radius:12px;max-height:60vh"></video>
       <p class="muted">المدة بعد المونتاج ${VOUT.outDur.toFixed(1)} ث · اتشال ${Math.max(0, V.info.duration - VOUT.outDur).toFixed(1)} ث</p>
-      <button class="btn primary block" data-act="vDownload">⬇️ نزّل الفيديو</button></div>`;
+      <button class="btn primary block" data-act="vDownload">⬇️ نزّل الفيديو</button><button class="btn block" data-act="vCover" style="margin-top:8px">🖼️ اعمل صورة غلاف من لقطة في الفيديو</button></div>`;
     if (VSAVED === null) loadSaved();
     if (VSAVED && VSAVED.length) h += `<div class="card"><h2>💾 فيديوهاتك الجاهزة (متاحة 24 ساعة على الجهاز ده)</h2>${VSAVED.map(v => `<div class="line sub"><div><b>${esc(v.name)}</b><div class="muted">${v.outDur ? v.outDur.toFixed(0) + 'ث · ' : ''}${(v.blob.size / 1048576).toFixed(1)}MB · اتعمل ${ago(v.createdAt)} · يتمسح بعد ${Math.max(1, Math.round((KEEP_MS - (Date.now() - v.createdAt)) / 3600000))} ساعة</div></div><div><button class="btn sm primary" data-act="vsDl" data-id="${v.id}">⬇️</button> <button class="btn sm danger" data-act="vsDel" data-id="${v.id}">✕</button></div></div>`).join('')}</div>`;
     const past = [...S.videos].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
@@ -100,16 +102,21 @@ function analysisHtml() {
       <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea><div class="muted">💡 حط نجمة حوالين الكلمة المهمة *كده* عشان تتلوّن</div>
       <div class="row2"><label>🔍 حركة<select data-chg="vfx" data-i="${k}" data-k="zoom">${[['', 'بدون'], ['punch', 'زوم قوي'], ['slow', 'زوم بطيء']].map(([v, l]) => `<option value="${v}" ${(b.zoom || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>⏩ السرعة<select data-chg="vfx" data-i="${k}" data-k="speed">${[[0.75, 'بطيء ×0.75'], [1, 'عادي'], [1.25, 'سريع ×1.25'], [1.5, 'أسرع ×1.5']].map(([v, l]) => `<option value="${v}" ${bsp(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
       <label class="chk" style="margin:4px 0"><input type="checkbox" ${b.emph ? 'checked' : ''} data-chg="vemph" data-i="${k}" style="width:auto"> ⭐ لوّن الجملة كلها بلون البراند</label>
+      <label>🧊 تجميد اللقطة بعد الجملة<select data-chg="vfx" data-i="${k}" data-k="freeze">${[[0, 'بدون'], [0.5, 'نص ثانية'], [1, 'ثانية'], [1.5, 'ثانية ونص']].map(([v, l]) => `<option value="${v}" ${bfz(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>🎬 الانتقال عند بداية الجملة<select data-chg="vfx" data-i="${k}" data-k="trans">${[['', 'زي الإعداد العام'], ['cut', 'قطع مباشر'], ['fade', 'تلاشي'], ['flash', 'فلاش أبيض'], ['zoomin', 'زوم سريع'], ['shake', 'اهتزاز'], ['slideR', 'انزلاق من اليمين'], ['slideL', 'انزلاق من الشمال']].map(([v, l]) => `<option value="${v}" ${(b.trans || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="line"><button class="btn sm" data-act="fxHere" data-g="audios" data-i="${k}">🎵 صوت هنا</button><button class="btn sm" data-act="fxHere" data-g="images" data-i="${k}">🖼️ صورة هنا</button></div>
       <div class="line"><button class="btn sm" data-act="vbroll" data-i="${k}">🎞️ ${b.broll ? 'لقطة مساعدة ✔' : 'لقطة مساعدة'}</button>${b.brollHint ? `<span class="muted">اقتراح: ${esc(b.brollHint)}</span>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h2>🎛️ الإضافات</h2>
       ${[['subs', 'ترجمة على الفيديو'], ['logo', 'لوجو البراند'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
     </div>
+    ${window.fxCard ? fxCard() : ''}
+    ${window.fxTplHtml ? fxTplHtml() : ''}
     <div class="card"><h2>✨ مؤثرات بعد التصوير</h2>
       <div class="row2"><label>🎨 ألوان<select data-chg="vopt" data-k="look">${[['', 'بدون'], ['warm', 'دافئ'], ['vivid', 'زاهي'], ['cinema', 'سينمائي'], ['bw', 'أبيض وأسود']].map(([v, l]) => `<option value="${v}" ${V.opts.look === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>🎬 انتقال بين المقاطع<select data-chg="vopt" data-k="trans">${[['', 'قطع عادي'], ['fade', 'تلاشي سريع'], ['flash', 'فلاش أبيض']].map(([v, l]) => `<option value="${v}" ${V.opts.trans === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <label>🎬 انتقال بين المقاطع<select data-chg="vopt" data-k="trans">${[['', 'قطع عادي'], ['fade', 'تلاشي سريع'], ['flash', 'فلاش أبيض'], ['zoomin', 'زوم سريع'], ['shake', 'اهتزاز'], ['slideR', 'انزلاق من اليمين'], ['slideL', 'انزلاق من الشمال']].map(([v, l]) => `<option value="${v}" ${V.opts.trans === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
       ${[['vignette', 'تعتيم الحواف (فينييت)'], ['bar', 'شريط تقدّم بلون البراند']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
       <label>🎵 موسيقى خلفية (ملف صوت اختياري)<input type="file" accept="audio/*" data-chg="vmusic">${V.musicName ? `<span class="muted">${esc(V.musicName)}</span>` : ''}</label>
-      ${V.musicName ? `<label>مستوى الموسيقى<input type="range" min="3" max="40" value="${Math.round((V.opts.musicVol || .12) * 100)}" data-chg="vmvol"></label>` : ''}
+      ${V.musicName ? `<label>مستوى الموسيقى<input type="range" min="3" max="40" value="${Math.round((V.opts.musicVol || .12) * 100)}" data-chg="vmvol"></label><label class="chk"><input type="checkbox" data-chg="vopt" data-k="duck" ${V.opts.duck ? 'checked' : ''} style="width:auto"> 🔉 اخفض الموسيقى تلقائي وقت الكلام</label>` : ''}
       <p class="muted">المؤثرات بتزوّد وقت التصدير شوية.</p>
       <button class="btn primary block" data-act="vRender" style="margin-top:8px">🎞️ اعمل المونتاج</button></div>`;
 }
@@ -120,7 +127,7 @@ CHG.vcontent = el => { S.vidFor = el.value; if (V) V.contentId = el.value; };
 CHG.vkeep = el => { V.blocks[+el.dataset.i].keep = el.checked; VOUT = null; rerender(); };
 CHG.vopt = el => { V.opts[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; };
 CHG.vemph = el => { V.blocks[+el.dataset.i].emph = el.checked; VOUT = null; };
-CHG.vfx = el => { const b = V.blocks[+el.dataset.i]; b[el.dataset.k] = el.dataset.k === 'speed' ? +el.value : el.value; VOUT = null; rerender(); };
+CHG.vfx = el => { const b = V.blocks[+el.dataset.i]; b[el.dataset.k] = ['speed', 'freeze'].includes(el.dataset.k) ? +el.value : el.value; VOUT = null; rerender(); };
 CHG.vmusic = async el => { const f = el.files[0]; if (!f) { V.music = null; V.musicName = ''; } else { V.music = new Uint8Array(await f.arrayBuffer()); V.musicName = f.name; } rerender(); };
 CHG.vmvol = el => { V.opts.musicVol = +el.value / 100; };
 
@@ -143,7 +150,7 @@ ACT.vAnalyze = async () => {
       } catch (e) { toast('تعذّر تفريغ الكلام (' + e.message + ') — كملت بقص السكوت بس، تقدر تكتب الترجمة بإيدك'); }
       if (r) { tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || ''; }
     } else if (info.audio) toast('مفيش مفتاح Gemini — هيتعمل قص السكوت بس من غير ترجمة');
-    V = { info, contentId: cid, res, blocks: buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
+    V = { info, contentId: cid, res, fx: fxNew(), blocks: buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
     VOUT = null; S.vidFor = cid;
   }); rerender();
 };
@@ -206,10 +213,10 @@ async function drawOverlay(W, H, st, assets) {
 async function buildFrames(W, H, kept, opts, hookText) {
   const assets = {}; let tot = 0; const cues = [], brolls = [];
   for (const b of kept) {
-    const d = rlen(b) / bsp(b), t0 = tot;
+    const d = rlen(b) / bsp(b), t0 = tot, fr = bfz(b);
     if (opts.subs && b.text.trim()) { const ch = chunkText(b.text), words = sum(ch.map(x => x.length)); let t = t0; ch.forEach(x => { const dd = d * x.length / words; cues.push([t, t + dd, tokStr(x), b.emph]); t += dd; }); }
     if (b.broll) { assets[b.broll] = assets[b.broll] || await loadImg(b.broll); brolls.push([t0, t0 + Math.min(d, 3.2), b.broll]); }
-    tot += d;
+    tot += d + fr;
   }
   const hookOn = opts.hookTitle && hookText ? Math.min(3, tot) : 0;
   const pts = uniq([0, tot, hookOn, ...cues.flatMap(x => [x[0], x[1]]), ...brolls.flatMap(x => [x[0], x[1]])].map(x => +Math.min(tot, x).toFixed(3))).sort((a, b) => a - b);
@@ -225,18 +232,19 @@ async function buildFrames(W, H, kept, opts, hookText) {
 }
 ACT.vRender = async () => {
   const kept = V.blocks.filter(b => b.keep); if (!kept.length) return toast('اختار مقطع واحد على الأقل');
-  const portrait = V.info.height >= V.info.width, short = V.res, W = portrait ? short : Math.round(short * 16 / 9 / 2) * 2, H = portrait ? Math.round(short * 16 / 9 / 2) * 2 : short;
+  const portrait = window.fxPortrait ? fxPortrait() : V.info.height >= V.info.width, short = V.res, W = portrait ? short : Math.round(short * 16 / 9 / 2) * 2, H = portrait ? Math.round(short * 16 / 9 / 2) * 2 : short;
   const c = V.contentId && contentOf(V.contentId);
   await work('بجهّز الترجمة والهوية…', async set => {
     await Promise.all([loadFont(brandOf().visual.fontHeading), loadFont(brandOf().visual.fontBody)]);
     const { frames, total } = await buildFrames(W, H, kept, V.opts, c && c.hookText);
-    const blob = await VE.render(VF, { keep: kept.flatMap(b => rangesOf(b).map(([s, e], k) => [s, e, { zoom: b.zoom || '', speed: bsp(b), first: k === 0 }])), fx: { look: V.opts.look, trans: V.opts.trans, vignette: V.opts.vignette, bar: V.opts.bar, barColor: '0x' + (brandOf().visual.colors.secondary || '#FBB92E').replace('#', '') }, music: V.music || null, musicVol: V.opts.musicVol, width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
+    set('بجهّز الصور والأصوات والخلفية…'); const L = await fxPlan(W, H);
+    const blob = await VE.render(VF, { keep: kept.flatMap(b => { const rs = rangesOf(b); return rs.map(([s, e], k) => [s, e, { zoom: b.zoom || '', speed: bsp(b), first: k === 0, last: k === rs.length - 1, freeze: bfz(b), trans: b.trans || '' }]); }), fx: { look: V.opts.look, trans: V.opts.trans, vignette: V.opts.vignette, bar: V.opts.bar, barColor: '0x' + (brandOf().visual.colors.secondary || '#FBB92E').replace('#', '') }, music: V.music || null, musicVol: V.opts.musicVol, duck: !!V.opts.duck, extend: L.extend || 0, images: L.images, audios: L.audios, bg: L.bg, width: W, height: H, frames, hasAudio: V.info.hasAudio, loudnorm: V.opts.loudnorm }, p => set(`🎞️ بعمل المونتاج… ${Math.round(p * 100)}%`), m => set(m));
     if (VOUT) URL.revokeObjectURL(VOUT.url);
-    VOUT = { blob, url: URL.createObjectURL(blob), outDur: total };
+    VOUT = { blob, url: URL.createObjectURL(blob), outDur: total + (L.extend || 0) };
     const id = api.newId('studio_videos');
-    await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total, removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => plain(b.text)).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
+    await dbSave('studio_videos', id, { name: VF.name, contentId: V.contentId || '', createdAt: Date.now(), inDur: V.info.duration, outDur: total + (L.extend || 0), removedSec: Math.max(0, V.info.duration - total), blocks: V.blocks.length, kept: kept.length, opts: V.opts, brolls: kept.filter(b => b.broll).length, transcript: V.blocks.map(b => plain(b.text)).join(' ').slice(0, 4000), hookText: (c && c.hookText) || '', by: S.me.name });
     if (c) await api.update('studio_content', c.id, { editId: id, status: c.status === 'posted' ? 'posted' : 'edited' });
-    V.videoId = id; await saveLocal(id, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`, blob, total); toast('✔ المونتاج خلص وانحفظ 24 ساعة');
+    V.videoId = id; await saveLocal(id, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`, blob, total + (L.extend || 0)); toast('✔ المونتاج خلص وانحفظ 24 ساعة');
   }); rerender();
 };
 ACT.vDownload = () => dl(VOUT.blob, `${(VF.name || 'video').replace(/\.[^.]+$/, '')}-edited.mp4`);
