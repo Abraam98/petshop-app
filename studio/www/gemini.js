@@ -21,10 +21,11 @@ window.GEM = (() => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const FALLBACK = 'gemini-2.5-flash-lite';
   async function once(model, body, signal) {
-    let res;
-    try { res = await fetch(`${BASE()}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body), signal }); }
-    catch (e) { throw new GemError('مفيش اتصال بـ Gemini — اتأكد من الإنترنت', 'net'); }
-    let j = null; try { j = await res.json(); } catch (e) { /* ignore */ }
+    let res; const ac = new AbortController(); let timedOut = false; const tm = setTimeout(() => { timedOut = true; ac.abort(); }, 120000);
+    if (signal) signal.addEventListener('abort', () => ac.abort());
+    try { res = await fetch(`${BASE()}/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body), signal: ac.signal }); }
+    catch (e) { clearTimeout(tm); throw timedOut ? new GemError('Gemini اتأخر أكتر من دقيقتين', 'timeout') : new GemError('مفيش اتصال بـ Gemini — اتأكد من الإنترنت', 'net'); }
+    let j = null; try { j = await res.json(); } catch (e) { /* ignore */ } clearTimeout(tm);
     if (!res.ok) { const err = new GemError(friendly(res.status, j), res.status); const m = /retry in ([\d.]+)s/i.exec((j && j.error && j.error.message) || ''); err.retryAfter = m ? +m[1] : 0; throw err; }
     return j;
   }
@@ -38,7 +39,8 @@ window.GEM = (() => {
       try { return await once(plan[i], body, signal); }
       catch (e) {
         last = e; const transient = [500, 502, 503, 504, 'net'].includes(e.code), rate = e.code === 429 && e.retryAfter && e.retryAfter <= 40 && i < 2;
-        if (!(transient || rate) || i === plan.length - 1) throw e;
+        if (e.code === 'timeout' && i >= 1) throw e;
+        if (!(transient || rate || e.code === 'timeout') || i === plan.length - 1) throw e;
         const w = rate ? Math.ceil(e.retryAfter) + 1 : waits[i];
         say(`Gemini مشغول — بحاول تاني بعد ${w} ثانية… (${i + 1}/3)`); await sleep(w * 1000);
         if (i === plan.length - 2 && plan[i + 1] !== model) say('بجرّب موديل أخف…');
