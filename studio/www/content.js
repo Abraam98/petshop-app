@@ -141,7 +141,7 @@ ACT.toVideo = d => { S.vidFor = d.id; go('video'); };
 let designCv = null;
 function designSheet(c, idea = {}) {
   const pr = S.products.find(p => p.id === c.productId), brand = brandOf();
-  S.ui.dz = { cid: c.id, bg: null, prod: pr && productImg(pr.id) || '' }; S.ui.freeze = false;
+  S.ui.dz = { cid: c.id, bg: null, logo: '', prod: pr && productImg(pr.id) || '' }; S.ui.freeze = false;
   openSheet('🎨 تصميم صورة', `<form data-form="designGo" id="dzf">
     <div class="row2"><label>القالب<select name="template" data-chg="dzRedraw">${Object.entries(IMG_TPL).map(([k, l]) => `<option value="${k}" ${idea.template === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>المقاس<select name="size" data-chg="dzRedraw">${Object.entries(IMG_SIZES).map(([k, v]) => `<option value="${k}" ${(idea.size || 'sq') === k ? 'selected' : ''}>${v[2]}</option>`).join('')}</select></label></div>
@@ -152,6 +152,7 @@ function designSheet(c, idea = {}) {
     <div class="row2"><button class="btn" type="button" data-act="dzAI">🤖 ولّد خلفية بالـAI</button>
       <label class="btn" style="text-align:center">📁 ارفع صورة<input type="file" accept="image/*" data-chg="dzUpload" hidden></label></div>
     ${pr ? `<label><input type="checkbox" name="useProd" checked data-chg="dzRedraw" style="width:auto"> استخدم صورة المنتج (${esc(pr.name)})</label>` : ''}
+    <label class="btn" style="text-align:center">🖼️ اختار لوجو لوضعه على الصورة (اختياري)<input type="file" accept="image/*" data-chg="dzLogo" hidden></label>
     <div class="dzprev"><canvas id="dzcv"></canvas></div>
     <button class="btn primary block" type="submit">💾 احفظ الصورة</button></form>`);
   setTimeout(dzDraw, 50);
@@ -159,9 +160,10 @@ function designSheet(c, idea = {}) {
 let dzT = 0;
 async function dzDraw() {
   const f = $('#dzf'); if (!f) return; const d = S.ui.dz;
-  const cv = await composeImage({ template: f.template.value, size: f.size.value, headline: f.headline.value, sub: f.sub.value, cta: f.cta.value, bg: d.bg, product: (!f.useProd || f.useProd.checked) ? d.prod : '' });
+  const cv = await composeImage({ template: f.template.value, size: f.size.value, headline: f.headline.value, sub: f.sub.value, cta: f.cta.value, bg: d.bg, logo: d.logo, product: (!f.useProd || f.useProd.checked) ? d.prod : '' });
   designCv = cv; const view = $('#dzcv'); if (!view) return; view.width = cv.width / 3; view.height = cv.height / 3; view.getContext('2d').drawImage(cv, 0, 0, view.width, view.height);
 }
+CHG.dzLogo = async el => { const f = el.files[0]; S.ui.dz.logo = f ? await fileToPNG(f, 600) : ''; dzDraw(); };
 CHG.dzRedraw = () => dzDraw(); INP.dzRedraw = () => { clearTimeout(dzT); dzT = setTimeout(dzDraw, 250); };
 CHG.dzUpload = async el => { const f = el.files[0]; if (!f) return; S.ui.dz.bg = await compressImage(f, 1400, .85); dzDraw(); };
 ACT.dzAI = () => { const f = $('#dzf'), p = f.bgPrompt.value.trim(); if (!p) return toast('اكتب وصف الخلفية'); return work('🤖 بولّد الصورة…', async () => { S.ui.dz.bg = await aiBackground(p, S.ui.dz.prod); await dzDraw(); }); };

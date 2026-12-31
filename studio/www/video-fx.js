@@ -33,7 +33,7 @@ async function endCardPng(W, H) {
   const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, col.primary); g.addColorStop(1, col.accent); c.fillStyle = g; c.fillRect(0, 0, W, H);
   c.fillStyle = 'rgba(255,255,255,.12)'; c.beginPath(); c.arc(W * .9, H * .1, W * .3, 0, 7); c.fill(); c.beginPath(); c.arc(W * .1, H * .9, W * .25, 0, 7); c.fill();
   let y = H * .2;
-  try { const lg = await loadImg(brandLogoURL()), lh = Math.round(Math.min(W, H) * .22), lw = lg.width / lg.height * lh; c.fillStyle = 'rgba(255,255,255,.92)'; rr(c, (W - lw) / 2 - 22, y - 16, lw + 44, lh + 32, 30); c.fill(); c.drawImage(lg, (W - lw) / 2, y, lw, lh); y += lh + 70; } catch (e) { y += 40; }
+  try { if (!V.logoImg) throw 0; const lg = await loadImg(V.logoImg), lh = Math.round(Math.min(W, H) * .22), lw = lg.width / lg.height * lh; c.fillStyle = 'rgba(255,255,255,.92)'; rr(c, (W - lw) / 2 - 22, y - 16, lw + 44, lh + 32, 30); c.fill(); c.drawImage(lg, (W - lw) / 2, y, lw, lh); y += lh + 70; } catch (e) { y += 40; }
   c.textAlign = 'center'; c.textBaseline = 'top'; c.direction = 'rtl'; c.fillStyle = '#fff';
   const put = (t, px, fam, wt, color) => { if (!t) return; c.font = `${wt} ${px}px "${fam}", sans-serif`; c.fillStyle = color; let q = px; while (c.measureText(t).width > W * .86 && q > 18) { q -= 2; c.font = `${wt} ${q}px "${fam}", sans-serif`; } c.fillText(t, W / 2, y); y += q * 1.5; };
   put(E.line1 || b.name, Math.round(W * .095), v.fontHeading, 900, '#fff'); put(E.line2, Math.round(W * .055), v.fontBody, 700, col.secondary);
@@ -217,7 +217,7 @@ window.fxPlan = async function (W, H) {
 
 
 /* ---------- قوالب المونتاج المحفوظة ---------- */
-const TPL_OPTS = ['look', 'trans', 'vignette', 'bar', 'subs', 'logo', 'hookTitle', 'loudnorm', 'musicVol', 'duck'];
+const TPL_OPTS = ['look', 'trans', 'vignette', 'bar', 'subs', 'hookTitle', 'loudnorm', 'musicVol', 'duck'];
 window.fxTplHtml = () => {
   if (S.tpls === undefined) { S.tpls = []; api.get('studio', 'templates').then(d => { S.tpls = (d && d.list) || []; if (S.tab === 'video') rerender(); }).catch(() => { }); }
   return `<div class="card"><h2>💾 قوالب المونتاج</h2><p class="muted">احفظ إعدادات المؤثرات والنصوص وكارت النهاية والخلفية باسم، وطبّقها على أي فيديو بضغطة (مش بتحفظ الصور والأصوات والموسيقى المرفوعة).</p>
@@ -255,7 +255,7 @@ async function cvDraw() {
   const f = $('#cvf'); if (!f || !coverVid) return; const t = +$('#cvr').value; $('#cvT').textContent = t.toFixed(1);
   coverVid.currentTime = t; await new Promise(r => { coverVid.onseeked = r; setTimeout(r, 1200); });
   const tmp = document.createElement('canvas'); tmp.width = coverVid.videoWidth || 720; tmp.height = coverVid.videoHeight || 1280; tmp.getContext('2d').drawImage(coverVid, 0, 0, tmp.width, tmp.height);
-  const cv = await composeImage({ template: 'photo', size: f.size.value, headline: f.headline.value, sub: f.sub.value, bg: tmp.toDataURL('image/jpeg', .9) });
+  const cv = await composeImage({ template: 'photo', size: f.size.value, headline: f.headline.value, sub: f.sub.value, logo: V.logoImg || '', bg: tmp.toDataURL('image/jpeg', .9) });
   coverCv = cv; const view = $('#cvcv'); if (!view) return; view.width = cv.width / 3; view.height = cv.height / 3; view.getContext('2d').drawImage(cv, 0, 0, view.width, view.height);
 }
 CHG.cvRedraw = () => cvDraw(); INP.cvRedraw = () => { clearTimeout(cvTm); cvTm = setTimeout(cvDraw, 300); };

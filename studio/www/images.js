@@ -66,9 +66,9 @@ async function composeImage(o) {
   // الهاندل
   const handle = b.handle || b.name; c.font = `700 ${Math.round(W * .034)}px "${FB}"`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = light ? 'rgba(255,255,255,.9)' : col.primary; c.direction = 'ltr'; c.fillText(handle, W / 2, H - P * .55);
   // اللوجو
-  if (v.watermark !== false) {
+  if (o.logo) {
     try {
-      const lg = await loadImg(brandLogoURL()), lh = Math.round(W * .11), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(P * .6);
+      const lg = await loadImg(o.logo), lh = Math.round(W * .11), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(P * .6);
       const lx = /left/.test(pos) ? pad : /center/.test(pos) ? (W - lw) / 2 : W - lw - pad, ly = /bottom/.test(pos) ? H - lh - pad : logoY - 10;
       if (light) { c.fillStyle = 'rgba(255,255,255,.92)'; rr(c, lx - 14, ly - 8, lw + 28, lh + 16, 20); c.fill(); }
       c.drawImage(lg, lx, ly, lw, lh);

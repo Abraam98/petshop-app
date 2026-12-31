@@ -8,7 +8,7 @@ function loadFont(name) {
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(name).replace(/%20/g, '+')}:wght@400;700;900&display=swap`; document.head.appendChild(l);
   return (document.fonts && document.fonts.load ? Promise.race([document.fonts.load(`700 24px "${name}"`), new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).catch(() => { /* ignore */ });
 }
-const brandLogoURL = () => brandOf().visual.logo || 'logo.png';
+const brandLogoURL = () => '';   // مفيش لوجو ثابت: بتختار اللوجو في كل فيديو/صورة
 function fileToPNG(file, max = 520) {
   return fileToDataURL(file).then(u => loadImg(u)).then(im => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/png'); });
 }
@@ -79,9 +79,8 @@ TABS.brand = {
         <div class="row2"><label>خط العناوين${fontSel('vis_fontHeading', vis.fontHeading)}</label><label>خط النص${fontSel('vis_fontBody', vis.fontBody)}</label></div>
         <div class="row2"><label>مكان اللوجو<select name="vis_logoPos">${Object.entries(LOGO_POS).map(([k, l]) => `<option value="${k}" ${k === vis.logoPos ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>محاذاة النص<select name="vis_textAlign">${[['center', 'نص'], ['right', 'يمين'], ['left', 'شمال']].map(([k, l]) => `<option value="${k}" ${k === vis.textAlign ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
         <label>استدارة الأركان (px)<input name="vis_radius" type="number" value="${esc(vis.radius)}" data-inp="prevUpdate"></label>
-        <label><input type="checkbox" name="vis_watermark" ${vis.watermark ? 'checked' : ''} style="width:auto;margin-inline-end:6px"> اللوجو والهاندل على كل صورة/فيديو</label>
         ${ta('vis_imageStyle', 'أسلوب الصور (بيتبعت لمولّد الصور)', vis.imageStyle, 3)}${ta('vis_layoutRules', 'قواعد التصميم والعرض', vis.layoutRules, 3)}
-        <div class="photo-prev"><img class="thumb" src="${esc(vis.logo || 'logo.png')}" style="object-fit:contain;background:#fff" alt=""><label class="btn sm" style="margin:0">رفع لوجو<input type="file" accept="image/*" data-chg="brandLogo" hidden></label>${vis.logo ? '<button type="button" class="btn sm" data-act="resetLogo">استخدم اللوجو الافتراضي</button>' : ''}</div>
+        <p class="muted">🖼️ اللوجو مبقاش ثابت: بتختار صورة اللوجو بنفسك في كل صورة وكل فيديو (من شاشة التصميم والمونتاج).</p>
         <div id="brandPrev" class="bprev" style="--bp:${c.primary};--bs:${c.secondary};--ba:${c.accent};--bb:${c.bg};--bt:${c.text};--fh:'${vis.fontHeading}';--fb:'${vis.fontBody}';--rad:${vis.radius}px"><h4>${esc(b.name)}</h4><p>ده شكل النص والألوان بالهوية دي. اطلب دلوقتي 🐾</p><span>اطلب الآن</span></div>
       </details>
       <details class="card"><summary><b>٥) منافسين وأفكاري</b></summary>

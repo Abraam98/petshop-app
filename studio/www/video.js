@@ -71,13 +71,14 @@ const bfz = b => +(b.freeze || 0);
 const keptDur = () => V ? sum(V.blocks.filter(b => b.keep).map(b => rlen(b) / bsp(b) + bfz(b))) : 0;
 
 TABS.video = {
-  after() { if (window.fxAfterPaint) fxAfterPaint(); },
+  after() { if (window.fxAfterPaint) fxAfterPaint(); const v = $('#vsrc'); if (v && S.ui.vt) { v.currentTime = S.ui.vt; S.ui.vt = 0; } },
   render() {
     const cs = [...S.content].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)), pre = S.vidFor || (V && V.contentId) || '';
     let h = `<div class="card"><h2>🎬 مونتاج تلقائي</h2>
       <label>مربوط بمحتوى (اختياري — بيساعد الـAI يفهم الكلام ويحسّن الربط في التعلم)<select id="vcontent" data-chg="vcontent"><option value="">— بدون —</option>${cs.map(c => `<option value="${c.id}" ${c.id === pre ? 'selected' : ''}>${esc(ctitle(c))}</option>`).join('')}</select></label>
       <label>الفيديو اللي صورته<input type="file" id="vfile" accept="video/*" data-chg="vfile">${VF ? `<span class="muted">📄 ${esc(VF.name)} (${(VF.size / 1048576).toFixed(1)}MB)</span>` : ''}</label>
       <label>📜 السكريبت اللي هتقوله (اختياري — بيساعد يشيل الغلطات والإعادات وأي كلام خارجه)<textarea id="vscript" rows="4" placeholder="الصق السكريبت هنا، أو اتركه فاضي وهياخده من المحتوى المربوط"></textarea></label>
+      <label>📝 تفريغ الكلام بتاعي (اختياري — لو كتبت اللي قلته بنفسك، مش هستنى Gemini، هقسّمه جمل على الفيديو بالتقريب وانت تظبط بعدها)<textarea id="vtrans" rows="4" placeholder="اكتب أو الصق كلام الفيديو زي ما قلته، كل جملة في سطر أو بينها نقطة"></textarea></label>
       <div class="row2"><label>حساسية السكوت<select id="vsil"><option value="0.45">عادي (0.45ث)</option><option value="0.3">حاسم (0.3ث)</option><option value="0.8">خفيف (0.8ث)</option></select></label>
       <label>جودة التصدير<select id="vres"><option value="720">720 (أفضل)</option><option value="540">540 (أسرع)</option></select></label></div>
       <button class="btn primary block" data-act="vAnalyze" ${VF ? '' : 'disabled'}>🔍 حلّل الفيديو</button>
@@ -98,7 +99,12 @@ function analysisHtml() {
   return `<div class="card"><h2>📋 المشاهد (${V.blocks.length})</h2>
     <div class="stats"><div class="stat"><small>الأصلي</small><b>${i.duration.toFixed(1)}ث</b></div><div class="stat"><small>بعد الحذف</small><b>${kd.toFixed(1)}ث</b></div><div class="stat"><small>اتشال</small><b>${Math.max(0, i.duration - kd).toFixed(1)}ث</b></div></div>
     ${V.summary ? `<div class="alert green">📌 ${esc(V.summary)}</div>` : ''}
-    ${V.blocks.map((b, k) => `<div class="sub seg ${b.keep ? '' : 'off'}"><div class="line"><label style="margin:0"><input type="checkbox" ${b.keep ? 'checked' : ''} data-chg="vkeep" data-i="${k}" style="width:auto"> ${b.s.toFixed(1)}–${b.e.toFixed(1)}ث</label>${ROLE[b.role][0] ? `<span class="tag ${ROLE[b.role][1]}">${ROLE[b.role][0]}</span>` : ''}</div>
+    ${V.blocks.some(b => b.text) ? '' : `<div class="alert amber">⚠️ Gemini ما كتبش الكلام، فالقص التلقائي اتعمل على السكوت بس. تقدر: <button class="btn sm" data-act="vRetry">🔁 أعد تفريغ الكلام</button> أو تقص بإيدك من المشغّل اللي تحت (من غير ما يتقص حاجة غير اللي تختاره).</div>`}
+    <video id="vsrc" src="${V.srcUrl || (V.srcUrl = URL.createObjectURL(VF))}" controls playsinline style="width:100%;max-height:34vh;border-radius:12px;background:#000"></video>
+    <p class="muted">✂️ قص يدوي: شغّل الفيديو ووقّفه عند اللحظة اللي عايز تقص عندها، وبعدين اضغط «قسّم هنا» على المقطع، وشيل علامة ✔ من الجزء اللي مش عايزه. أو عدّل أرقام البداية والنهاية.</p>
+    ${V.blocks.map((b, k) => `<div class="sub seg ${b.keep ? '' : 'off'}"><div class="line"><label style="margin:0"><input type="checkbox" ${b.keep ? 'checked' : ''} data-chg="vkeep" data-i="${k}" style="width:auto"> ✔ خلّيه</label>${ROLE[b.role][0] ? `<span class="tag ${ROLE[b.role][1]}">${ROLE[b.role][0]}</span>` : ''}</div>
+      <div class="row2"><label>من ثانية<input type="number" step="0.1" min="0" value="${b.s.toFixed(1)}" data-chg="vtime" data-k="s" data-i="${k}"></label><label>إلى ثانية<input type="number" step="0.1" min="0" value="${b.e.toFixed(1)}" data-chg="vtime" data-k="e" data-i="${k}"></label></div>
+      <div class="line"><button class="btn sm" data-act="vSeek" data-t="${b.s.toFixed(2)}">▶️ شغّل من هنا</button><button class="btn sm" data-act="vsplit" data-i="${k}">✂️ قسّم هنا</button>${k < V.blocks.length - 1 ? `<button class="btn sm" data-act="vmerge" data-i="${k}">🔗 ادمج مع اللي بعده</button>` : ''}</div>
       <textarea rows="2" data-inp="vtext" data-i="${k}" placeholder="الترجمة…">${esc(b.text)}</textarea><div class="muted">💡 حط نجمة حوالين الكلمة المهمة *كده* عشان تتلوّن</div>
       <div class="row2"><label>🔍 حركة<select data-chg="vfx" data-i="${k}" data-k="zoom">${[['', 'بدون'], ['punch', 'زوم قوي'], ['slow', 'زوم بطيء']].map(([v, l]) => `<option value="${v}" ${(b.zoom || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>⏩ السرعة<select data-chg="vfx" data-i="${k}" data-k="speed">${[[0.75, 'بطيء ×0.75'], [1, 'عادي'], [1.25, 'سريع ×1.25'], [1.5, 'أسرع ×1.5']].map(([v, l]) => `<option value="${v}" ${bsp(b) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
       <label class="chk" style="margin:4px 0"><input type="checkbox" ${b.emph ? 'checked' : ''} data-chg="vemph" data-i="${k}" style="width:auto"> ⭐ لوّن الجملة كلها بلون البراند</label>
@@ -107,7 +113,8 @@ function analysisHtml() {
       <div class="line"><button class="btn sm" data-act="fxHere" data-g="audios" data-i="${k}">🎵 صوت هنا</button><button class="btn sm" data-act="fxHere" data-g="images" data-i="${k}">🖼️ صورة هنا</button></div>
       <div class="line"><button class="btn sm" data-act="vbroll" data-i="${k}">🎞️ ${b.broll ? 'لقطة مساعدة ✔' : 'لقطة مساعدة'}</button>${b.brollHint ? `<span class="muted">اقتراح: ${esc(b.brollHint)}</span>` : ''}</div></div>`).join('')}</div>
     <div class="card"><h2>🎛️ الإضافات</h2>
-      ${[['subs', 'ترجمة على الفيديو'], ['logo', 'لوجو البراند'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
+      <label>🖼️ لوجو على الفيديو (اختار الصورة بنفسك — اختياري)<input type="file" accept="image/*" data-chg="vlogo">${V.logoImg ? `<img src="${V.logoImg}" style="max-height:50px;background:#fff;border-radius:8px;display:block;margin-top:4px" alt=""><button class="btn sm danger" data-act="vlogoDel" type="button">شيل اللوجو</button>` : ''}</label>
+      ${[['subs', 'ترجمة على الفيديو'], ['hookTitle', 'عنوان الهوك في أول 3 ثواني'], ['loudnorm', 'ضبط مستوى الصوت وتنقيته']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-chg="vopt" data-k="${k}" ${V.opts[k] ? 'checked' : ''} style="width:auto"> ${l}</label>`).join('')}
     </div>
     ${window.fxCard ? fxCard() : ''}
     ${window.fxTplHtml ? fxTplHtml() : ''}
@@ -125,17 +132,28 @@ CHG.vfile = el => { VF = el.files[0] || null; V = null; VOUT = null; S.vidFor = 
 INP.vtext = el => { V.blocks[+el.dataset.i].text = el.value; };
 CHG.vcontent = el => { S.vidFor = el.value; if (V) V.contentId = el.value; };
 CHG.vkeep = el => { V.blocks[+el.dataset.i].keep = el.checked; VOUT = null; rerender(); };
+CHG.vlogo = async el => { const f = el.files[0]; if (!f) return; V.logoImg = await fileToPNG(f, 600); V.opts.logo = true; VOUT = null; rerender(); };
+ACT.vlogoDel = () => { V.logoImg = ''; V.opts.logo = false; VOUT = null; rerender(); };
 CHG.vopt = el => { V.opts[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; };
 CHG.vemph = el => { V.blocks[+el.dataset.i].emph = el.checked; VOUT = null; };
 CHG.vfx = el => { const b = V.blocks[+el.dataset.i]; b[el.dataset.k] = ['speed', 'freeze'].includes(el.dataset.k) ? +el.value : el.value; VOUT = null; rerender(); };
 CHG.vmusic = async el => { const f = el.files[0]; if (!f) { V.music = null; V.musicName = ''; } else { V.music = new Uint8Array(await f.arrayBuffer()); V.musicName = f.name; } rerender(); };
 CHG.vmvol = el => { V.opts.musicVol = +el.value / 100; };
 
-ACT.vAnalyze = async () => {
-  if (!VF) return; const cid = $('#vcontent').value, silD = +$('#vsil').value, res = +$('#vres').value;
-  await work('🔍 بحلّل الفيديو…', async set => {
-    const info = await VE.analyze(VF, { noise: -32, minSilence: silD }, m => set(m));
-    if (!info.duration) throw new Error('مقدرتش أقرا الفيديو ده — جرّب mp4 تاني');
+/* تقسيم تفريغ كتبه المستخدم على الفيديو: توزيع الجمل على أوقات الكلام بنسبة عدد الحروف، مع التقاط أقرب وقفة */
+function alignMine(info, text) {
+  let sents = text.split(/\n+|(?<=[.!؟?!…])\s+/).map(x => x.trim()).filter(Boolean); const merged = [];
+  sents.forEach(x => { const l = merged[merged.length - 1]; if (l && x.split(/\s+/).length < 2) merged[merged.length - 1] = l + ' ' + x; else merged.push(x); }); sents = merged;
+  const iv = buildSilenceBlocks(info, info.silences, []).map(b => [b.s, b.e]), T = sum(iv.map(([s, e]) => e - s)), C = sum(sents.map(x => x.length)) || 1;
+  const real = p => { for (const [s, e] of iv) { if (p <= e - s) return s + p; p -= e - s; } return iv[iv.length - 1][1]; };
+  const ends = iv.map(x => x[1]), snap = t => { let best = t, bd = 0.6; ends.forEach(x => { if (Math.abs(x - t) < bd) { bd = Math.abs(x - t); best = x; } }); return best; };
+  let pos = 0, prev = iv[0][0];
+  return sents.map((t, i) => {
+    pos += T * t.length / C; let e = i === sents.length - 1 ? iv[iv.length - 1][1] : snap(real(pos)); e = Math.max(e, prev + 0.4);
+    const b = { id: i, s: prev, e, text: t, role: 'normal', roles: [], emph: false, broll: null, brollHint: '', keep: true }; prev = e; return b;
+  }).filter(b => b.e > b.s);
+}
+async function transcribeAudio(info, cid, set) {
     let tr = [], summary = '';
     if (info.audio && GEM.hasKey()) {
       set('✍️ Gemini بيحوّل الكلام لنص…');
@@ -150,10 +168,36 @@ ACT.vAnalyze = async () => {
       } catch (e) { toast('تعذّر تفريغ الكلام (' + e.message + ') — كملت بقص السكوت بس، تقدر تكتب الترجمة بإيدك'); }
       if (r) { tr = (r.data.segments || []).map(s => ({ ...s, start: parseT(s.start), end: parseT(s.end) })); summary = r.data.summary || ''; }
     } else if (info.audio) toast('مفيش مفتاح Gemini — هيتعمل قص السكوت بس من غير ترجمة');
-    V = { info, contentId: cid, res, fx: fxNew(), blocks: buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0, logo: true, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
+  return { tr, summary };
+}
+ACT.vAnalyze = async () => {
+  if (!VF) return; const cid = $('#vcontent').value, silD = +$('#vsil').value, res = +$('#vres').value;
+  await work('🔍 بحلّل الفيديو…', async set => {
+    const info = await VE.analyze(VF, { noise: -32, minSilence: silD }, m => set(m));
+    if (!info.duration) throw new Error('مقدرتش أقرا الفيديو ده — جرّب mp4 تاني');
+    const mine = (($('#vtrans') || {}).value || '').trim();
+    const { tr, summary } = mine ? { tr: [], summary: '' } : await transcribeAudio(info, cid, set);
+    V = { info, contentId: cid, res, fx: fxNew(), blocks: mine ? alignMine(info, mine) : buildBlocks(info, info.silences, tr), summary, opts: { look: '', trans: '', vignette: false, bar: false, musicVol: .12, subs: tr.length > 0 || !!mine, logo: false, hookTitle: !!(cid && contentOf(cid) && contentOf(cid).hookText), loudnorm: true } };
     VOUT = null; S.vidFor = cid;
   }); rerender();
 };
+
+ACT.vRetry = async () => {
+  if (!V.info.audio) return toast('مفيش صوت في الفيديو');
+  await work('✍️ بعيد تفريغ الكلام…', async set => {
+    const { tr, summary } = await transcribeAudio(V.info, V.contentId, set); if (!tr.length) throw new Error('Gemini لسه ما رجّعش نص — جرّب بعد شوية أو قسّم المقاطع بإيدك');
+    V.blocks = buildBlocks(V.info, V.info.silences, tr); V.summary = summary; V.opts.subs = true; VOUT = null;
+  }); rerender();
+};
+/* قص يدوي: قسّم مقطع عند الثانية الحالية في المشغّل، أو عدّل البداية/النهاية بالأرقام */
+const srcT = () => { const v = $('#vsrc'); return v ? v.currentTime : 0; };
+ACT.vsplit = d => {
+  const b = V.blocks[+d.i], t = srcT(); if (!(t > b.s + 0.25 && t < b.e - 0.25)) return toast('حرّك المشغّل لثانية جوه المقطع ده الأول (من ' + b.s.toFixed(1) + ' لـ ' + b.e.toFixed(1) + ')');
+  const nb = { ...b, id: Date.now(), s: t, text: '', roles: [], broll: null, emph: false, zoom: '', speed: 1, freeze: 0, trans: '' }; b.e = t; V.blocks.splice(+d.i + 1, 0, nb); S.ui.vt = t; VOUT = null; rerender();
+};
+ACT.vmerge = d => { const i = +d.i, a = V.blocks[i], n = V.blocks[i + 1]; if (!n) return; a.e = n.e; a.text = (a.text + ' ' + n.text).trim(); V.blocks.splice(i + 1, 1); VOUT = null; rerender(); };
+CHG.vtime = el => { const b = V.blocks[+el.dataset.i], k = el.dataset.k, v = Math.max(0, Math.min(V.info.duration, +el.value || 0)); if (k === 's' ? v < b.e - 0.2 : v > b.s + 0.2) b[k] = v; VOUT = null; rerender(); };
+ACT.vSeek = d => { const v = $('#vsrc'); if (v) { v.currentTime = +d.t; v.play(); } };
 
 /* ---------- لقطات مساعدة ---------- */
 ACT.vbroll = d => {
@@ -204,7 +248,7 @@ async function drawOverlay(W, H, st, assets) {
     });
   }
   if (st.logo) {
-    try { const lg = await loadImg(brandLogoURL()), lh = Math.round(W * .12), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(W * .04);
+    try { const lg = await loadImg(st.logo), lh = Math.round(W * .12), lw = lg.width / lg.height * lh, pos = v.logoPos || 'top-right', pad = Math.round(W * .04);
       const lx = /left/.test(pos) ? pad : /center/.test(pos) ? (W - lw) / 2 : W - lw - pad, ly = /bottom/.test(pos) ? H - lh - pad - H * .05 : pad + H * .02;
       c.fillStyle = 'rgba(255,255,255,.9)'; rr(c, lx - 10, ly - 6, lw + 20, lh + 12, 18); c.fill(); c.drawImage(lg, lx, ly, lw, lh); } catch (e) { /* no logo */ }
   }
@@ -225,7 +269,7 @@ async function buildFrames(W, H, kept, opts, hookText) {
     const a = pts[i], z = pts[i + 1], m = (a + z) / 2; if (z - a < 0.02) continue;
     const cq = cues.find(x => m >= x[0] && m < x[1]) || [], cue = cq[2] || '', emph = !!cq[3], br = (brolls.find(x => m >= x[0] && m < x[1]) || [])[2] || '', hk = m < hookOn ? hookText : '';
     const key = [cue, emph ? 'E' : '', br ? 'b' + Object.keys(assets).indexOf(br) : '', hk].join('|');
-    if (!cache[key]) cache[key] = await drawOverlay(W, H, { cue, emph, broll: br, hook: hk, logo: opts.logo }, assets);
+    if (!cache[key]) cache[key] = await drawOverlay(W, H, { cue, emph, broll: br, hook: hk, logo: opts.logo && V.logoImg || '' }, assets);
     const l = frames[frames.length - 1]; if (l && l.key === key) l.dur += z - a; else frames.push({ key, png: cache[key], dur: z - a });
   }
   return { frames, total: tot };
